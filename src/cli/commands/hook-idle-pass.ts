@@ -39,7 +39,10 @@ import { fileLockOf } from '../file-locks.ts';
 import { sweepDeadDetachedRuns } from '../detached-sweep.ts';
 import { sweepDeadTabs } from '../dead-tab-sweep.ts';
 import { pagePromptHolds } from '../prompt-hold-page.ts';
+import { tellFullHost } from '../full-host-told.ts';
 import { wakeHostedSessions } from '../hosted-wake.ts';
+import { heldWakesOf } from '../delivery-ports.ts';
+import { hostLockOf } from '../../delivery/places.ts';
 
 /** The pass's steps and the hookless reopens now, or the error it failed with. */
 type PassRun =
@@ -207,6 +210,26 @@ async function passOnce(runtime: CliRuntime, kit: Kit, config: KitConfig, roster
 }
 
 /**
+ * Releases the wakes held for the host's CPU that fit now. Whoever starts something does too, but a quiet host may start
+ * nothing else for a long time. Why it could not is returned, so the rest of the pass still runs.
+ */
+async function releaseHeldWakes(runtime: CliRuntime, kit: Kit, config: KitConfig): Promise<readonly string[]> {
+  try {
+    await heldWakesOf(runtime, hostLockOf(config.delivery.queue, kit.paths), config).release();
+    return [];
+  } catch (error) {
+    return [`the wakes held for the host's CPU were not released: ${errorMessage(error)}`];
+  }
+}
+
+/** Says each thing a part of the pass could not do; none of them stops the rest. */
+function warnEach(runtime: CliRuntime, problems: readonly string[]): void {
+  for (const problem of problems) {
+    runtime.out.stderr(`WARN ${problem}`);
+  }
+}
+
+/**
  * The idle pass as `hook wake-check` runs it (T1100), unless `open.idle.mode` is off: once every `IDLE_PASS_EVERY_MS`
  * across the team, claimed under a lock no check waits for, it works out what `teamrig sessions --pass` prints and
  * appends to the team's pass log the steps whose kind changed since the last pass, and every step once its last
@@ -217,7 +240,9 @@ async function passOnce(runtime: CliRuntime, kit: Kit, config: KitConfig, roster
  * lead of each hookless reopen with an urgent line. In both it tells each of the team's
  * detached queue runs that died with no end of its own (src/cli/detached-sweep.ts), removes the tab file of each
  * session whose tab is gone (src/cli/dead-tab-sweep.ts), and pages the owner once for each
- * tab held on a permission prompt (src/cli/prompt-hold-page.ts), and wakes the sessions of a host with no tab mod
+ * tab held on a permission prompt (src/cli/prompt-hold-page.ts), tells of queued work the host's CPU has held for an
+ * hour (src/cli/full-host-told.ts), releases the wakes held for the host's CPU that fit
+ * now (src/delivery/held-wakes.ts), and wakes the sessions of a host with no tab mod
  * (src/cli/hosted-wake.ts). With mode off it reads nothing. Each session is read
  * and acted on in the folder `folderOf` names. Whether this call ran the pass.
  */
@@ -238,9 +263,12 @@ export async function runIdlePass(runtime: CliRuntime, kit: Kit, config: KitConf
       if (isPassDue(previous, now)) {
         ran = true;
         await files.write(kit.paths.idlePass, formatIdlePassState(await passOnce(runtime, kit, config, roster, folderOf, previous, now)));
-        (await sweepDeadDetachedRuns(runtime, kit, config)).problems.forEach((problem) => runtime.out.stderr(`WARN ${problem}`));
-        (await sweepDeadTabs(runtime, kit.paths, roster.ids)).forEach((problem) => runtime.out.stderr(`WARN ${problem}`));
-        (await pagePromptHolds(runtime, kit, new SecretScanner(config.register.secretPatterns), now)).forEach((problem) => runtime.out.stderr(`WARN ${problem}`));
+        warnEach(runtime, (await sweepDeadDetachedRuns(runtime, kit, config)).problems);
+        warnEach(runtime, await sweepDeadTabs(runtime, kit.paths, roster.ids));
+        warnEach(runtime, await pagePromptHolds(runtime, kit, new SecretScanner(config.register.secretPatterns), now));
+        // Before the telling, so a wake the host has room for now is let go, not told of as waiting.
+        warnEach(runtime, await releaseHeldWakes(runtime, kit, config));
+        warnEach(runtime, await tellFullHost(runtime, kit, config, now));
         // The mod of a Claude Code tab checks only its own session; one of a host with no such mod is woken from here.
         (await wakeHostedSessions(runtime, kit, config, roster, roster.ids)).forEach((problem) => runtime.out.stderr(problem));
       }

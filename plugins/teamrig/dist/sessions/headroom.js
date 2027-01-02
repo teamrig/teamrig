@@ -68,6 +68,10 @@ export function tabCapShort(open, maxTabs) {
     }
     return `the team has ${tabsText(open)} open, at its cap of ${maxTabs} (open.headroom.maxTabs)`;
 }
+/** Why `what` is refused while the host's CPU is full (`full`), which passes by itself: closing a session is not what makes the room. */
+export function cpuShortText(what, full) {
+    return `no room on the host to ${what}: ${full}. Try again once it has room: ${KIT_NAME} pipeline shows what runs`;
+}
 /** Why `what` (`open web`, `hire web`) is refused: the host's room and how to make some. */
 export function noRoomText(what, headroom) {
     const counted = `counted at ${headroom.needMb} MB resident and ${headroom.needCommittedMb} MB committed`;

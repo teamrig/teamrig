@@ -54,7 +54,7 @@ import { installLauncherKit } from '../testing/launcher-kit.ts';
 import { MemoryLauncherFiles } from '../testing/memory-launcher-files.ts';
 import { parseVerified, VERIFIED_NAME } from '../kit/launcher.ts';
 import { FakeProcesses } from '../testing/fake-processes.ts';
-import type { StartOutcome } from '../open/processes.ts';
+import type { HiddenRequest, StartOutcome } from '../open/processes.ts';
 import { SEEDED_LAUNCHER_TEXT, seedKitHome } from '../testing/kit-home.ts';
 import { oldKitSweepStampPath, OLD_KIT_SWEEP_EVERY_MS } from '../kit/old-kit-sweep.ts';
 import { KIT_AUTO_INSTALL_EVERY_MS, kitAutoInstallPath, recordKitAutoInstalled } from '../kit/kit-auto-install.ts';
@@ -987,6 +987,14 @@ describe('hook restore-track: the launcher refresh', () => {
   });
 });
 
+/**
+ * The hidden children a start asked for besides `kit auto-install`, which a person who never chose starts too (T7650):
+ * the self-install and sweep specs hold only their own children.
+ */
+function hiddenBesidesAutoInstall(processes: FakeProcesses): readonly HiddenRequest[] {
+  return processes.hidden.filter((request) => !request.args.includes('auto-install'));
+}
+
 describe('hook restore-track: the kit self-install (T5278)', () => {
   const PLUGIN_ROOT = '/plugins/teamrig';
   const SELF = { node: '/usr/bin/node', script: join(PLUGIN_ROOT, 'dist', 'cli', 'main.js'), execArgv: [] };
@@ -1074,7 +1082,7 @@ describe('hook restore-track: the kit self-install (T5278)', () => {
     await writeKitRelease(kit.files, PLUGIN_ROOT, KIT_VERSION);
     const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, self: SELF, kitTree: tree, processes });
     assert.deepEqual([result.code, result.stderr, tree.copies, await kit.files.read(kitCurrentPath(KIT))], [0, [], [], undefined]);
-    assert.deepEqual(processes.hidden, [SELF_INSTALL]);
+    assert.deepEqual(hiddenBesidesAutoInstall(processes), [SELF_INSTALL]);
     assert.equal((await entryOf(kit))?.state, 'ready', 'the start goes on while the copy runs');
   });
 
@@ -1089,7 +1097,7 @@ describe('hook restore-track: the kit self-install (T5278)', () => {
       // The hook alone: a self-install that never started runs no child, so startFrom would copy where none ran.
       const processes = new FakeProcesses().onStart(SELF.node, outcome);
       const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, self: SELF, kitTree: new MemoryKitTree(kit.files), processes });
-      assert.deepEqual([result.code, result.stderr, processes.hidden], [0, [], [SELF_INSTALL]]);
+      assert.deepEqual([result.code, result.stderr, hiddenBesidesAutoInstall(processes)], [0, [], [SELF_INSTALL]]);
       const log = await logOf(kit);
       assert.ok(log.includes(` kit: failed: the copy of ${KIT_VERSION} did not start: ${why}\n`), log);
       assert.equal(await kit.files.read(kitCurrentPath(KIT)), undefined);
@@ -1102,7 +1110,7 @@ describe('hook restore-track: the kit self-install (T5278)', () => {
     const files = new FaultyFiles(kit.files).fail('read', join(PLUGIN_ROOT, CLIENT_MANIFEST), systemError('EACCES'));
     const processes = new FakeProcesses();
     const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, self: SELF, kitTree: new MemoryKitTree(kit.files), processes, files });
-    assert.deepEqual([result.code, result.stderr, processes.hidden], [0, [], []]);
+    assert.deepEqual([result.code, result.stderr, hiddenBesidesAutoInstall(processes)], [0, [], []]);
     assert.ok((await logOf(kit)).includes(' kit: failed: EACCES: simulated\n'), await logOf(kit));
   });
 
@@ -1136,7 +1144,7 @@ describe('hook restore-track: the kit self-install (T5278)', () => {
     await startFrom(kit, tree, 'startup', new RecordingMark(), processes);
     await writeKitRelease(kit.files, PLUGIN_ROOT, KIT_VERSION);
     await startFrom(kit, tree, 'compact', new RecordingMark(), processes);
-    assert.deepEqual([tree.copies, await kit.files.read(kitCurrentPath(KIT)), processes.hidden], [[], undefined, []]);
+    assert.deepEqual([tree.copies, await kit.files.read(kitCurrentPath(KIT)), hiddenBesidesAutoInstall(processes)], [[], undefined, []]);
   });
 
   it('says at each start after the copy, to the person and the model, that a pinned install left a newer version unused', async () => {
@@ -1182,7 +1190,7 @@ describe('hook restore-track: the old-version sweep (T5813)', () => {
     const kit = new CliHarness();
     const processes = new FakeProcesses();
     await firstStart(kit, processes);
-    assert.deepEqual(processes.hidden, [SELF_INSTALL, SWEEP]);
+    assert.deepEqual(hiddenBesidesAutoInstall(processes), [SELF_INSTALL, SWEEP]);
     assert.equal(await kit.files.read(oldKitSweepStampPath(KIT)), `${kit.clock.now()}\n`);
   });
 
@@ -1191,7 +1199,7 @@ describe('hook restore-track: the old-version sweep (T5813)', () => {
     const processes = new FakeProcesses();
     await firstStart(kit, processes);
     const cwds = processes.hidden.map((request) => request.cwd);
-    assert.deepEqual(cwds, ['/usr/bin', '/usr/bin']);
+    assert.deepEqual(cwds, ['/usr/bin', '/usr/bin', '/usr/bin'], 'the self-install, the auto-install and the sweep');
     assert.ok(cwds.every((cwd) => cwd !== KIT && !cwd.startsWith(`${KIT}/`)), 'a working folder inside the kit home pins it on Windows');
   });
 
@@ -1245,13 +1253,44 @@ describe('hook restore-track: the auto-install (T6180)', () => {
     return result;
   }
 
-  it('starts no check while auto-update is off', async () => {
+  const OFF = JSON.stringify({ v: 1, on: false });
+
+  it('starts no check while the person turned auto-update off', async () => {
+    const kit = new CliHarness();
+    const processes = new FakeProcesses();
+    await seedKitHome(kit.files, KIT, KIT_VERSION);
+    await kit.files.write(kitAutoUpdatePath(KIT), OFF);
+    await start(kit, processes);
+    assert.ok(processes.hidden.every((request) => !request.args.includes('auto-install')));
+    assert.equal(await kit.files.read(kitAutoInstallPath(KIT)), undefined);
+  });
+
+  for (const [what, text] of [
+    ['not JSON', '{"v":1,"on":tr'],
+    ['another format', JSON.stringify({ v: 99, on: true, channel: 'stable' })],
+    ['no on field', JSON.stringify({ v: 1, channel: 'stable' })],
+    ['an on that is no boolean', JSON.stringify({ v: 1, on: 'yes', channel: 'stable' })],
+    ['an unknown channel', JSON.stringify({ v: 1, on: true, channel: 'nightly' })],
+  ] as const) {
+    it(`starts no kit auto-install for a malformed record (${what}), unlike no record at all (T7650)`, async () => {
+      const kit = new CliHarness();
+      const processes = new FakeProcesses();
+      await seedKitHome(kit.files, KIT, KIT_VERSION);
+      await kit.files.write(kitAutoUpdatePath(KIT), text);
+      await start(kit, processes);
+      assert.deepEqual(processes.hidden.filter((request) => request.args.includes('auto-install')), []);
+      assert.equal(await kit.files.read(kitAutoInstallPath(KIT)), undefined);
+      assert.equal(await kit.files.read(kitAutoUpdatePath(KIT)), text, 'a malformed record is left as it was');
+    });
+  }
+
+  it('starts kit auto-install hidden for a person who never chose: the stable channel by default (T7650)', async () => {
     const kit = new CliHarness();
     const processes = new FakeProcesses();
     await seedKitHome(kit.files, KIT, KIT_VERSION);
     await start(kit, processes);
-    assert.ok(processes.hidden.every((request) => !request.args.includes('auto-install')));
-    assert.equal(await kit.files.read(kitAutoInstallPath(KIT)), undefined);
+    assert.deepEqual(processes.hidden.filter((request) => request.args.includes('auto-install')), [AUTO]);
+    assert.equal(await kit.files.read(kitAutoUpdatePath(KIT)), undefined, 'the default is never written as a choice');
   });
 
   it('starts kit auto-install hidden once in 6 hours when it is on, and tells of a release it installed once', async () => {
@@ -1277,14 +1316,22 @@ describe('hook restore-track: the auto-install (T6180)', () => {
     const processes = new FakeProcesses();
     const kit = new CliHarness({ ...TEAM, autoUpdate: { suggestedChannel: 'preview' } });
     await seedKitHome(kit.files, KIT, KIT_VERSION);
+    await kit.files.write(kitAutoUpdatePath(KIT), OFF);
     const first = await start(kit, processes);
     assert.ok(first.stdout.join('\n').includes(HINT), first.stdout.join('\n'));
     assert.equal(hinted(await start(kit, processes)), 0);
     const stable = new CliHarness({ ...TEAM, autoUpdate: { suggestedChannel: 'stable' } });
     await seedKitHome(stable.files, KIT, KIT_VERSION);
+    await stable.files.write(kitAutoUpdatePath(KIT), OFF);
     await stable.files.write(kitAutoInstallPath(KIT), (await kit.files.read(kitAutoInstallPath(KIT))) ?? '');
     assert.ok(hinted(await start(stable, processes)) > 0);
     assert.ok(processes.hidden.every((request) => !request.args.includes('auto-install')), 'a hint never starts a check');
+  });
+
+  it('shows no suggestion to a person who never chose, who follows the stable channel already (T7650)', async () => {
+    const kit = new CliHarness({ ...TEAM, autoUpdate: { suggestedChannel: 'preview' } });
+    await seedKitHome(kit.files, KIT, KIT_VERSION);
+    assert.ok(!(await start(kit, new FakeProcesses())).stdout.join('\n').includes('suggests'));
   });
 
   it('shows no suggestion once the person turned auto-update on, nor for a team that suggests none', async () => {
@@ -1295,12 +1342,15 @@ describe('hook restore-track: the auto-install (T6180)', () => {
     assert.ok(!(await start(on, processes)).stdout.join('\n').includes('suggests'));
     const none = new CliHarness();
     await seedKitHome(none.files, KIT, KIT_VERSION);
+    await none.files.write(kitAutoUpdatePath(KIT), OFF);
     assert.ok(!(await start(none, processes)).stdout.join('\n').includes('suggests'));
   });
 
   it("shows no suggestion, failing nothing, when the team's config cannot be read", async () => {
     const kit = new CliHarness({ ...TEAM, autoUpdate: { suggestedChannel: 'preview' } });
     await seedKitHome(kit.files, KIT, KIT_VERSION);
+    // Only a person who turned it off is shown a suggestion, so only then is the team's config read for one.
+    await kit.files.write(kitAutoUpdatePath(KIT), OFF);
     const files = new FaultyFiles(kit.files).fail('read', CONFIG_PATH, systemError('EACCES'));
     const result = await kit.run(['hook', 'restore-track'], { stdin: payload('SessionStart', { source: 'startup' }), env: LAUNCHED, self: SELF, kitTree: new MemoryKitTree(kit.files), processes: new FakeProcesses(), files });
     assert.deepEqual([result.code, result.stderr], [0, []]);

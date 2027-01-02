@@ -97,10 +97,19 @@ has read the same for 10 s and nothing in the plugin store changed for 10 s (an 
 cache), it runs `/reload-plugins` in the tab while no turn runs. It runs at most one reload per 5
 minutes in a tab and never two for the same installs; a refused one goes to Claude Code's debug log and is tried again
 5 minutes later. A tab that does not load mods (an older Claude Code, mods off) or a plugin loaded with `--plugin-dir`
-still needs `/reload-plugins` typed, or a restart. Claude Code does not check this marketplace for updates by itself
-unless you turn on its auto-update in `/plugin`, under Marketplaces.
+still needs `/reload-plugins` typed, or a restart.
 
-teamrig's mod tells you instead: once a newer teamrig or teamrig-pane is published, a band above the prompt names it
+Claude Code leaves a marketplace that is not its own alone until its auto-update is on. `teamrig install` and
+`teamrig setup hosts` turn it on for teamrig's marketplace in your Claude Code user settings (keeping the old file
+first), so Claude Code takes each release of your channel by itself. They write it only where you made no choice: an
+auto-update you set yourself in `/plugin`, under Marketplaces, stays as you set it, on or off. They leave it alone too
+where you turned `teamrig kit auto-update` off, where `teamrig kit use` pinned a version, where the kit home's records
+of the version in use disagree (`teamrig kit use <version>` names one), and where your marketplace named teamrig comes
+from another repository than teamrig's own (a fork or a mirror). To stop it later, turn it off in
+`/plugin`: once it is on, the setting is Claude Code's, so `teamrig kit auto-update off` or a pin set afterwards does
+not turn it off. The copy Claude Code pulls is the one its teamrig hooks run, whatever version the kit home has in use.
+
+teamrig's mod also tells you: once a newer teamrig or teamrig-pane is published, a band above the prompt names it
 (`teamrig: teamrig 0.334.0 (stable) is out (you run 0.333.0)`, with its release channel) with an Update button,
 which runs the two commands above for that plugin and shows "updating", then "updated, reloading" (or the failure in red, with Update again), and a
 Dismiss button, which hides that version until a newer one is out. An update made in any tab hides the band in every

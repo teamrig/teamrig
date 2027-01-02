@@ -22,7 +22,6 @@ import { sessionCredentialFree, sessionEnv } from "../../open/session-env.js";
 import { SESSION_LAUNCHER_SCRIPT, sessionLauncherPath } from "../../open/session-launcher.js";
 import { RefreshStore } from "../../refresh/store.js";
 import { PromptMarks, promptMarksDir } from "../../restore/prompt-marks.js";
-import { noRoomText } from "../../sessions/headroom.js";
 import { CloseMarks } from "../../sessions/close-mark.js";
 import { closedOf, lastCloseOf, SessionLog } from "../../sessions/log.js";
 import { SessionRecordStore } from "../../sessions/record.js";
@@ -30,7 +29,8 @@ import { teamWindowOf } from "../../open/terminals.js";
 import { urgentFirstPrompt } from "../../wake/asks.js";
 import { WakePrompts } from "../../wake/prompts.js";
 import { onePositional, requiredFlag, UsageError } from "../args.js";
-import { admitBusyText, admitTab, dropTabHold } from "../headroom.js";
+import { runBy } from "../agent-run.js";
+import { admitTab, dropTabHold, notAdmittedText } from "../headroom.js";
 import { hookHealOf, missingHostHooks } from "../hook-drift-check.js";
 import { cacheBinOf, childEnvOf, hostNameOf, launcherOf, launchHostOf, modeVariablesOf, recordHostNameOf, tabOpenerOf } from "../host.js";
 import { findTeam, issueText, loadedConfig, openKit, reloadTeamConfig, requireConfig, rosterOf, sessionIdOf, teamZone } from "../kit.js";
@@ -166,7 +166,7 @@ export async function open(args, runtime) {
     if (fresh && args.switches.has('resume')) {
         throw new UsageError('--fresh starts a new session and --resume goes on in the last one: give one of them');
     }
-    const opened = await openSession(runtime, kit, config, roster, { team, id, project, terminal, asked: args.switches.has('resume'), focus: await tabFocusOf(runtime), ...(prompt === undefined ? {} : { prompt }), ...(given ? { projectGiven: true } : {}), ...(fresh ? { fresh } : {}) });
+    const opened = await openSession(runtime, kit, config, roster, { team, id, project, terminal, asked: args.switches.has('resume'), attended: true, focus: await tabFocusOf(runtime), ...(prompt === undefined ? {} : { prompt }), ...(given ? { projectGiven: true } : {}), ...(fresh ? { fresh } : {}) });
     return printOpenResult(runtime, opened);
 }
 /** Prints what an open did: its OPENED line, or, when no terminal opened, why and the command to run in its folder (exit 3). */
@@ -241,12 +241,12 @@ export async function openSession(caller, kit, config, roster, request) {
     const prompt = checkedPrompt(urgentFirstPrompt(request.urgent ?? [], own, zone, PROMPT_MAX));
     const what = `open ${name} (session ${id})`;
     // The lead opens whatever the room: it is the session that decides which others run. Its tab is held all the same.
-    const admission = await admitTab(runtime, kit.paths, config, roster.ids, { session: id, anyRoom: id === roster.holderOf('lead') });
-    if (admission.kind === 'no-room') {
-        throw new RefusedError(noRoomText(what, admission.headroom));
+    const admission = await admitTab(runtime, kit.paths, config, roster.ids, { session: id, anyRoom: id === roster.holderOf('lead'), byPerson: request.attended === true && runBy(caller).kind === 'person' });
+    if (admission.kind !== 'admitted') {
+        throw new RefusedError(notAdmittedText(what, admission));
     }
-    if (admission.kind === 'busy') {
-        throw new RefusedError(admitBusyText(what));
+    if (admission.full !== undefined) {
+        runtime.out.stderr(`WARN ${what} goes on a full host: ${admission.full}`);
     }
     const opening = openSessionTab(runtime, { team, id, name, project: folder, prompt, terminal, teamWindow: config.open.teamWindow, focus, ...(resume === undefined ? {} : { resume }) });
     const { outcome, argv } = await opening.catch(async (error) => {

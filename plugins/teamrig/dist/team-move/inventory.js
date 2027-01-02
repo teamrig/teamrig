@@ -113,6 +113,7 @@ export const TEAM_FILES = {
     turnLog: machine(true),
     sessions: machine(true),
     tabs: machine(true),
+    tabAsks: machine(),
     needsYouSent: machine(),
     needsYouLock: machine(),
     promptHoldsPaged: machine(),

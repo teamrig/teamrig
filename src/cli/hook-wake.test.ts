@@ -20,7 +20,9 @@ import { LastTypedStore } from '../sessions/last-typed.ts';
 import { SessionLog } from '../sessions/log.ts';
 import { formatTabNeed } from '../tabs/need.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
+import { FakeCpuCounters } from '../testing/fake-cpu-counters.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
+import { LookSchedule } from '../mod/look-schedule.ts';
 import { FakePathProbe, FakeProcesses } from '../testing/fake-processes.ts';
 import { EXIT } from './runtime.ts';
 import { formatIdlePassState, IDLE_PASS_LOG_EVERY_MS, passedState, TREE_PASS_AFTER_MS } from './idle-pass-log.ts';
@@ -59,7 +61,7 @@ const ALPHA_LOCK = join(TEAM_HOME, 'state', 'wake', 'alpha.lock');
 const ASKS = join(TEAM_HOME, 'state', 'wake-asks');
 const RESTART_LOG = join(TEAM_HOME, 'state', 'refresh', 'restarts.jsonl');
 /** What a waiting tab of the session watches: the register, and the session's asks folder. */
-const watchOf = (id = 'alpha'): readonly string[] => [EVENTS_PATH, join(ASKS, id)];
+const watchOf = (id = 'alpha'): readonly string[] => [EVENTS_PATH, join(ASKS, id), join(KIT, 'host.lock.held-wakes', `app.${id}.go`)];
 
 function payload(extra: JsonRecord = {}, tab = ALPHA_TAB): string {
   return JSON.stringify({ session_id: tab, cwd: APP, ...extra });
@@ -71,9 +73,12 @@ function answerOf(result: CliResult): unknown {
   return JSON.parse(result.stdout[0] ?? '');
 }
 
+/** What wakes a tab is told apart from whether the host has CPU for it, whose first read takes two seconds of the clock: 'hook wake-check on a full host' has the ceiling on. */
+const CEILING_OFF: JsonRecord = { host: { cpuMaxPct: 100 } };
+
 /** A team whose `alpha` read its inbox from ALPHA_TAB, so that tab is alpha. */
 async function teamWithAlphaTab(config: JsonRecord = TEAM): Promise<CliHarness> {
-  const kit = new CliHarness(config);
+  const kit = new CliHarness({ ...CEILING_OFF, ...config });
   await kit.run(['inbox', 'read', '--session', 'alpha'], { env: { CLAUDE_CODE_SESSION_ID: ALPHA_TAB } });
   return kit;
 }
@@ -2301,5 +2306,151 @@ describe('hook wake-check, the daily usage rollup', () => {
     await checkUnder(kit, processes);
     assert.equal(rollupsOf(processes).length, 1);
     assert.equal(kit.files.get(RUN_LOG), '2030-01-08T10:00:00.000Z FAILED to start: node was not found\n');
+  });
+});
+
+describe('hook wake-check on a full host (T8427)', () => {
+  const ON: JsonRecord = { ...TEAM, host: { cpuMaxPct: 95 }, wake: { batchSeconds: 0 } };
+  const LOOK_MS = 15 * SECOND;
+
+  /** Alpha's tab on a host `cpu` busy, past its first check, with p1 work handed since. */
+  async function fullHost(config: JsonRecord = ON): Promise<{ readonly kit: CliHarness; readonly cpu: FakeCpuCounters; readonly look: () => Promise<unknown>; readonly release: (calm?: number) => Promise<void> }> {
+    const kit = await teamWithAlphaTab(config);
+    const cpu = new FakeCpuCounters(kit.clock, 100);
+    const look = async (): Promise<unknown> => answerOf(await kit.run(['hook', 'wake-check'], { stdin: payload(), transcripts: new MemoryTranscripts(), cpu }));
+    await look();
+    /** The host calms down, and a minute later another tab's check runs the idle pass, which releases. */
+    const release = async (calm = 20): Promise<void> => {
+      cpu.busy(calm);
+      kit.clock.advance(61 * SECOND);
+      await kit.run(['hook', 'wake-check'], { stdin: payload({}, LEAD_TAB), transcripts: new MemoryTranscripts(), cpu, env: { CLAUDE_CODE_SESSION_ID: LEAD_TAB } });
+    };
+    await kit.run(['inbox', 'read', '--session', 'lead'], { env: { CLAUDE_CODE_SESSION_ID: LEAD_TAB } });
+    return { kit, cpu, look, release };
+  }
+  const HELD = { kind: 'wait', watch: watchOf(), asks: join(ASKS, 'alpha'), recheckAt: null };
+  const kindOf = (answer: unknown): unknown => (isRecord(answer) ? answer['kind'] : undefined);
+
+  it('holds a wake for handed work, recording nothing, and wakes for it once released', async () => {
+    const { kit, look, release } = await fullHost();
+    await hand(kit, 'Fix the login', 'p1');
+    assert.deepEqual(await look(), HELD);
+    assert.deepEqual([await logLines(kit), await keptPrompt(kit)], [[], undefined]);
+    await release();
+    const woke = await look();
+    assert.deepEqual([kindOf(woke), isRecord(woke) ? woke['ids'] : []], ['wake', ['T1']]);
+    assert.equal(kindOf(await look()), 'wait', 'once');
+  });
+
+  it('keeps an urgent line for the wake it is held for', async () => {
+    const { kit, look, release } = await fullHost();
+    await kit.run(['inbox', 'add', '--session', 'lead', '--to', 'alpha', '--wake', 'now', '--text', 'the api is down']);
+    assert.deepEqual(await look(), HELD);
+    assert.equal((await new WakeAsks(kit.files, ASKS).read('alpha')).length, 1);
+    await release();
+    assert.match(JSON.stringify(await look()), /the api is down/);
+  });
+
+  it('wakes for nothing that is gone by the release: work dropped since, or wakes turned off', async () => {
+    const done = await fullHost();
+    await hand(done.kit, 'Fix the login', 'p1');
+    assert.deepEqual(await done.look(), HELD);
+    await done.release();
+    const dropped = await done.kit.run(['set', 'T1', '--status', 'dropped', '--note', 'not needed', '--session', 'alpha']);
+    assert.equal(dropped.code, EXIT.ok, dropped.stderr.join('\n'));
+    assert.equal(kindOf(await done.look()), 'wait');
+
+    const off = await fullHost();
+    await hand(off.kit, 'Fix the login', 'p1');
+    assert.deepEqual(await off.look(), HELD);
+    await off.release();
+    await off.kit.files.write(join(TEAM_HOME, 'config.json'), formatConfig({ ...ON, wake: { enabled: false } }));
+    assert.equal(kindOf(await off.look()), 'off');
+  });
+
+  it('stays asleep after its release when the session was stopped since: the week stop holds it', async () => {
+    const { kit, look, release } = await fullHost({ ...ON, budget: { enabled: true, weeklyLimitW: 1_000_000_000, overAction: 'warn' } });
+    await hand(kit, 'Fix the login', 'p1');
+    assert.deepEqual(await look(), HELD);
+    await release();
+    await stopTheWeek(kit);
+    assert.equal(kindOf(await look()), 'wait');
+    assert.deepEqual(await logLines(kit), []);
+  });
+
+  it('spends no try of an API retry it holds', async () => {
+    const { kit, look, release } = await fullHost();
+    await failedTab(kit, kit.clock.now() - MINUTE, 'server_error');
+    assert.deepEqual(await look(), HELD);
+    assert.equal((await alphaEntryOf(kit))?.apiError?.retries, 0);
+    await release();
+    assert.equal(kindOf(await look()), 'wake');
+    assert.equal((await alphaEntryOf(kit))?.apiError?.retries, 1);
+  });
+
+  it('starts no process for a hold, and one for its release, as the mod looks', async () => {
+    const { kit, look, release } = await fullHost();
+    const looks = new LookSchedule(10 * MINUTE, (path) => kit.files.modifiedAt(path));
+    let asks = 0;
+    const tick = async (times: number): Promise<string[]> => {
+      const kinds: string[] = [];
+      for (let n = 0; n < times; n += 1) {
+        kit.clock.advance(LOOK_MS);
+        if (await looks.due(kit.clock.now())) {
+          asks += 1;
+          const answer = await look();
+          assert.ok(isRecord(answer));
+          kinds.push(String(answer['kind']));
+          if (answer['kind'] === 'wait') {
+            looks.waitFor(watchOf(), null);
+          }
+        }
+      }
+      return kinds;
+    };
+    await tick(2);
+    await hand(kit, 'Fix the login', 'p1');
+    asks = 0;
+    assert.deepEqual(await tick(30), ['wait'], 'the one ask the handed work itself costs');
+    await release();
+    assert.deepEqual(await tick(4), ['wake']);
+    assert.equal(asks, 2);
+  });
+
+  it('marks no resume of a turn the usage limit stopped as sent while it holds it', async () => {
+    const { kit, look, release } = await fullHost();
+    await failedTab(kit, kit.clock.now() - 24 * 60 * MINUTE, 'rate_limit');
+    const before = await alphaEntryOf(kit);
+    assert.deepEqual(await look(), HELD);
+    assert.deepEqual(await alphaEntryOf(kit), before);
+    await release();
+    assert.equal(kindOf(await look()), 'wake');
+  });
+
+  it('claims no login retry it holds, so the tab is sent on once released', async () => {
+    const { kit, look, release } = await fullHost();
+    const marker = formatLoginMarker(stuckMarker([ALPHA_TAB], RECOVERED_AT));
+    await kit.files.write(MARKER, marker);
+    const held = await look();
+    assert.deepEqual([kindOf(held), isRecord(held) ? held['recheckAt'] : undefined, await kit.files.read(MARKER)], ['wait', null, marker]);
+    await release();
+    assert.equal(kindOf(await look()), 'wake');
+  });
+
+  it('settles no day start it holds, which wakes the tab once released', async () => {
+    const { kit, look, release } = await fullHost({ ...ON, wake: { batchSeconds: 0, dayStartUtc: '06:00' } });
+    await hand(kit, 'Tidy the docs', 'p3');
+    assert.deepEqual(await look(), HELD);
+    assert.deepEqual(await logLines(kit), []);
+    await release();
+    assert.match(JSON.stringify(await look()), /woke this tab for the day start: T1 /);
+  });
+
+  it('wakes on no release that is damaged', async () => {
+    const { kit, look } = await fullHost();
+    await hand(kit, 'Fix the login', 'p1');
+    await look();
+    await kit.files.write(join(KIT, 'host.lock.held-wakes', 'app.alpha.go'), 'damaged');
+    assert.deepEqual(await look(), HELD);
   });
 });

@@ -9,11 +9,12 @@ const MINUTE_MS = 60_000;
 /**
  * The limit of a step that starts at `now` under `taken`, `baseMinutes` being its limit on an idle host: stretched by
  * its fit as far as the lock's time left allows, less the margin a lock outlives its step by, and never under
- * `baseMinutes`. Ask it per command: the commands a merge or a deploy runs in turn share one lock's time.
+ * `baseMinutes`. Ask it per command: the commands a merge or a deploy runs in turn share one lock's time. A fit that
+ * stretches nothing is the CPU ceiling's cap alone (`cappedAt`): the step runs as usual.
  */
 export function runLimitOf(baseMinutes, taken, now) {
     const { fit, lock } = taken;
-    if (fit === undefined) {
+    if (fit === undefined || fit.stretch <= 1) {
         return { minutes: baseMinutes, mark: {} };
     }
     const left = (Date.parse(lock.expiresAt) - now) / MINUTE_MS - QUEUE_TTL_MARGIN_MINUTES;
@@ -21,8 +22,9 @@ export function runLimitOf(baseMinutes, taken, now) {
     return { minutes, mark: { fitted: { cpuWorkers: fit.workers, maxRunMinutes: minutes } } };
 }
 /**
- * The limit in minutes of a step that runs inside a fitted one, which hands it only its worker count: `baseMinutes`
- * stretched as that count stretches its parent's. The parent's own limit still ends both.
+ * The limit in minutes of a step that runs inside another, which hands it only its worker count: `baseMinutes` stretched
+ * as a fit to that count is. Under the CPU ceiling's cap alone that is a little more than its parent's stretch of 1,
+ * which the count does not tell; the parent's own limit still ends both.
  */
 export function nestedRunMinutes(baseMinutes, env, cores) {
     const workers = cpuWorkersOf(env);

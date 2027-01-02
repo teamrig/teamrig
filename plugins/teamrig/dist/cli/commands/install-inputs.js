@@ -1,6 +1,6 @@
 import { KIT_NAME, resolveKitHome } from "../../core/home.js";
 import { WRITE_SWITCH } from "../../core/settings-writers.js";
-import { kitAutoUpdateChosen, kitAutoUpdateText, readKitAutoUpdate } from "../../kit/kit-auto-update.js";
+import { KIT_AUTO_UPDATE_DEFAULT, kitAutoUpdateChosen, kitAutoUpdateHeldText, kitAutoUpdateText, readKitAutoUpdate } from "../../kit/kit-auto-update.js";
 import { KIT_CHANNELS } from "../../kit/kit-release.js";
 import { OWNER_PROOF_GESTURES, ownerProofAdapterOf } from "../../owner-proof/port.js";
 import { lookForTeam } from "../kit.js";
@@ -10,16 +10,16 @@ import { indentedRun } from "./install-indent.js";
 import { scopesOf, saveKey, teamRepos } from "./key.js";
 import { chooseKitAutoUpdate } from "./kit.js";
 import { DEFAULT_OWNER_KEY, enrolCommand, makeOwnerKey, pinOwnerKey, readyEnrolment } from "./owner-enrol.js";
-/** The channels a person picks from, the first the one followed unless they name another. */
+/** The channels a person picks from, the first the one followed unless they name another, as by default. */
 const CHANNELS = ['stable', 'preview'];
-const [DEFAULT_CHANNEL] = CHANNELS;
 /**
  * `teamrig install`'s inputs step: what a person chooses or holds, asked once after the yes rather than left for them
  * to find. Kit auto-update (on, the stable channel, by default) is the person's on every machine; a key per
  * owner of the team's repositories and the owner key belong to the team the run stands in, so outside one they are
  * a NOTE naming the command for later. A key is saved by the system store's own hidden prompt and the owner key made
  * by the system's own gesture, as `key add` and `owner enrol` do: no secret passes teamrig. Anything chosen before is
- * UNCHANGED and never asked again; an input skipped or left unanswered is a PENDING line with the command that does it.
+ * UNCHANGED and never asked again; kit auto-update skipped or left unanswered stays on by default, and any other input
+ * skipped or left unanswered is a PENDING line with the command that does it.
  */
 export async function inputsStep(runtime, mode) {
     runtime.out.stdout('STEP inputs');
@@ -41,17 +41,20 @@ async function autoUpdateInput(runtime, mode) {
         runtime.out.stdout(`  UNCHANGED kit auto-update is ${kitAutoUpdateText(await readKitAutoUpdate(runtime.files, kitHome))}, as chosen before`);
         return EXIT.ok;
     }
-    const later = `${KIT_NAME} kit auto-update on --${WRITE_SWITCH}`;
+    // Nothing is written for the default, so a person who never chose keeps following teamrig's default (T7650).
+    const byDefault = kitAutoUpdateHeldText(KIT_AUTO_UPDATE_DEFAULT, false);
+    const held = `kit auto-update is ${byDefault}; ${KIT_NAME} kit auto-update off --${WRITE_SWITCH} turns it off`;
     switch (mode) {
         case 'preview':
-            runtime.out.stdout(`  ASK kit auto-update: whether a session start installs each new verified release itself, on (the ${DEFAULT_CHANNEL} channel) by default`);
+            runtime.out.stdout(`  ASK kit auto-update: whether a session start installs each new verified release itself, ${byDefault}`);
             return EXIT.ok;
         case 'defaults':
-            return indentedRun(runtime, (indented) => chooseKitAutoUpdate(indented, { kind: 'on', channel: DEFAULT_CHANNEL }));
+            runtime.out.stdout(`  UNCHANGED ${held}`);
+            return EXIT.ok;
         case 'ask': {
             const choice = await askedAutoUpdate(runtime);
             if (choice === undefined) {
-                runtime.out.stdout(`  PENDING kit auto-update, unanswered: ${later}, or off`);
+                runtime.out.stdout(`  UNCHANGED unanswered: ${held}`);
                 return EXIT.ok;
             }
             return indentedRun(runtime, (indented) => chooseKitAutoUpdate(indented, choice));

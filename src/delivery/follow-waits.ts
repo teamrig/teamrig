@@ -19,6 +19,8 @@ export interface FollowWaiter {
   /** An ISO time: when the step was queued, the place it takes in line once its tasks land. */
   readonly arrivedAt: string;
   readonly follows: readonly string[];
+  /** The detached run its step runs in, when it runs in one: a dispatcher runs many steps, so its pid names no one step. */
+  readonly run?: string;
   /** What it waited on at its last look; left out before its first. */
   readonly waitingOn?: { readonly text: string; readonly since: string };
 }
@@ -53,6 +55,7 @@ function isFollowWaiter(value: unknown): value is FollowWaiter {
     typeof value['purpose'] === 'string' &&
     isTime(value['arrivedAt']) &&
     isStringArray(value['follows']) &&
+    (value['run'] === undefined || typeof value['run'] === 'string') &&
     isWaitingOn(value['waitingOn'])
   );
 }
@@ -84,7 +87,7 @@ export class FollowWaits {
   }
 
   /** Records this process's step as waiting on `follows`. */
-  async join(step: Pick<FollowWaiter, 'session' | 'purpose' | 'arrivedAt' | 'follows'>): Promise<FollowWaiter> {
+  async join(step: Pick<FollowWaiter, 'session' | 'purpose' | 'arrivedAt' | 'follows' | 'run'>): Promise<FollowWaiter> {
     const waiter: FollowWaiter = { id: this.ports.newId(), pid: this.ports.pid, ...step };
     await this.ports.files.makeFolder(this.dir);
     await this.ports.files.write(this.pathOf(waiter.id), JSON.stringify(waiter));
@@ -139,7 +142,7 @@ export class FollowWaits {
 /** How the wait on followed tasks ended: the step may join the line, was refused, or was withdrawn while it waited. */
 export type FollowWaitEnd = { readonly kind: 'go' } | { readonly kind: 'refused'; readonly reason: string } | { readonly kind: 'withdrawn' };
 
-export interface FollowWaitRequest extends Pick<FollowWaiter, 'session' | 'purpose' | 'follows' | 'arrivedAt'> {
+export interface FollowWaitRequest extends Pick<FollowWaiter, 'session' | 'purpose' | 'follows' | 'arrivedAt' | 'run'> {
   readonly pollMs: number;
   /** After this long waiting, `alert` is called once; the wait goes on. */
   readonly alertAfterMs: number;

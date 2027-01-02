@@ -477,6 +477,22 @@ describe('teamrig merge --detach (T5419)', () => {
     assert.deepEqual([await alphaLines(kit), await alphaWakes(kit)], [[`merge ${DETACHED_ID} ended: merge feat: ${last}; log ${DETACHED_LOG}`], []]);
   });
 
+  it('is dropped while it waits by the withdraw its log names, though its purpose names no branch (T7088)', async () => {
+    const { kit, git, steps } = world();
+    await kit.files.write(LOCK, heldBy());
+    const withdrew: string[] = [];
+    const sleep = async (ms: number): Promise<void> => {
+      await kit.clock.sleep(ms);
+      if (withdrew.length === 0) {
+        withdrew.push(...(await kit.run(['withdraw', '--session', 'alpha', '--what', DETACHED_ID], { sessionProcesses: bothRun() })).stdout);
+      }
+    };
+    const result = await kit.run(DETACHED_MERGE, { ...IN_WORKTREE, mergeGit: git, steps, sleep, sessionProcesses: bothRun() });
+    assert.ok(result.stdout.some((line) => line.endsWith(`teamrig withdraw --session alpha --what ${DETACHED_ID}`)), result.stdout.join('\n'));
+    assert.match(withdrew.join('\n'), /^WITHDRAWN merge app, waiting since .*: it stops at its next look$/);
+    assert.deepEqual([result.code, steps.ran, kit.files.get(LOCK)], [EXIT.refused, [], heldBy()]);
+  });
+
   it('prints the usage for --detach in a folder with no branch checked out, parking nothing', async () => {
     const { kit, git, steps } = world();
     git.checkouts.set(WORKTREE, { top: WORKTREE, branch: undefined, mainCheckout: MAIN_CHECKOUT, linked: true });

@@ -23,8 +23,9 @@ export const ENV = {
      */
     stepStatus: 'TEAMRIG_STEP_STATUS',
     /**
-     * How many processes a queued step should run at once, set for the processes it starts when it was let in on a host
-     * with few idle cores (`CpuFit`); a runner that starts a worker per core reads it. Unset on an idle host.
+     * How many processes a queued step should run at once (`CpuFit`), set for the processes it starts: the idle cores for
+     * one let in on a host with few, and for a heavy step never more than `host.cpuMaxPct` of the cores. A runner that
+     * starts a worker per core reads it. Unset for a small step on an idle host, and where the ceiling limits nothing.
      */
     cpuWorkers: 'TEAMRIG_CPU_WORKERS',
     /** The session `teamrig launch` runs Claude Code for: it starts Claude Code again after an automatic restart. */
@@ -220,6 +221,7 @@ export function teamPaths(kitHome, team, hostSkills, overrides = {}) {
         turnLog: join(state, 'turn-log'),
         sessions: join(state, 'sessions'),
         tabs: join(state, 'tabs'),
+        tabAsks: join(state, 'tab-asks.stamp'),
         needsYouSent: join(state, 'needs-you-sent.json'),
         needsYouLock: join(state, 'needs-you.lock'),
         promptHoldsPaged: join(state, 'prompt-holds-paged.json'),

@@ -69,8 +69,10 @@ import { fiveHourWarnings } from "../five-hour-check.js";
 import { transcriptsIfKept } from "../host.js";
 import { idleFactsOf } from "../idle-check.js";
 import { hostPinChanges, terminalHostsDir } from "../../composition/terminal-host-pins.js";
+import { FEATURE_HINTS } from "../../composition/feature-hints.js";
 import { hostChangedWarnings } from "../host-changed-check.js";
 import { logSizeWarnings } from "../log-size-check.js";
+import { offHelpsWarnings } from "../off-helps-check.js";
 import { githubLateWarnings } from "../github-late-check.js";
 import { areaLabelWarnings } from "../area-label-check.js";
 import { scopeOf } from "./cleanup-census.js";
@@ -100,7 +102,7 @@ import { EXIT, RefusedError } from "../runtime.js";
 import { addIssuePlan } from "../../sync/issue-at-add.js";
 import { ADD_ISSUE_FLAGS, addIssueAskOf, addIssueHost, addWithIssue } from "./add-issue.js";
 import { connectorTeamOf } from "../issue-hosts.js";
-import { loadTree, skillOwnersElsewhere } from "../tree.js";
+import { loadTree, otherTeamConfigs, skillOwnersElsewhere } from "../tree.js";
 import { readBursts } from "../burst-reading.js";
 import { readScaleOutBudget } from "../hire-cost.js";
 import { readWPerPct } from "../stored-week.js";
@@ -1285,7 +1287,8 @@ function withOverLimit(sections, fit) {
  * machine that ran away from its session (RUNAWAY, src/cli/runaway-check.ts), each session left ready with no restart coming (RESTART-STALLED,
  * src/cli/restart-stalled-check.ts) and each oversight role the team lacks or cannot reach (ROLE-MISSING,
  * ROLE-UNREACHABLE, src/cli/oversight-role-check.ts) and the chat config's gaps (CHAT-UNROUTED, CHAT-UNKNOWN,
- * CHAT-UNGATED, src/cli/chat-check.ts) are the unowned
+ * CHAT-UNGATED, src/cli/chat-check.ts) and each feature off by default that would help the team now (OFF-HELPS,
+ * src/cli/off-helps-check.ts) are the unowned
  * warnings, which go to the lead (src/cli/unowned.ts, T951).
  * A session whose helpers hold its refresh past the cap (RESTART-HELD, src/cli/restart-held-check.ts) is a flag on
  * that session: its restart tells its leader itself.
@@ -1391,8 +1394,9 @@ export async function checkReport(args, runtime) {
     const autoMode = [...(await autoModeStaleWarnings(runtime, own.paths, own.config)), ...(await autoModeInstallWarnings(runtime, own.paths, own.config, project))];
     const roles = oversightRoleWarnings(loaded.tree, own.team, own.config.hiring.policy);
     const chat = chatConfigWarnings(own.team, own.config.chat, own.config.connectors, await teamChatConnectors(own.config));
+    const offHelps = offHelpsWarnings({ config: own.config, tasks, otherTeams: otherTeamConfigs(loaded, own.team) }, FEATURE_HINTS);
     const lead = own.config.roles.lead;
-    const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...runaway, ...stalled, ...roles, ...chat], own.snapshot.state.tasks.values(), runtime.userHome);
+    const cover = coverUnowned([...unowned, ...idle, ...hooks, ...leftover, ...stamps, ...off, ...ownerGate, ...drift, ...autoMode, ...fiveHour, ...resets, ...restore, ...late, ...areas, ...holds, ...logs, ...changedHosts, ...overCap, ...runaway, ...stalled, ...roles, ...chat, ...offHelps], own.snapshot.state.tasks.values(), runtime.userHome);
     return { sections, scope, skills, skillsDir: own.paths.skills, hires, duties, held, unowned: cover.unowned, covered: cover.covered, lead, decisions };
 }
 /**

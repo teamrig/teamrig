@@ -26,6 +26,9 @@ import { cachedWork, WORK_CACHE_FILE } from "../../budget/work.js";
 import { postLine } from "../../inbox/inbox.js";
 import { heldBack } from "../../hooks/permission.js";
 import { helperLaunchReminder } from "../../rules/helper-default.js";
+import { ceilingFullText, LIGHT_START } from "../../delivery/cpu-ceiling.js";
+import { deliveryPlaces } from "../../delivery/places.js";
+import { cpuCeilingOf } from "../delivery-ports.js";
 import { accountWeekOn, otherTeamsOnAccount } from "../account-teams.js";
 import { askSourcesOf } from "../tree-asks.js";
 import { loadTree } from "../tree.js";
@@ -272,12 +275,26 @@ async function budgetGateOf(runtime, scope, transcript) {
     return facts === undefined ? { kind: 'allow' } : helperGate(facts, scope.config.budget);
 }
 /**
+ * Why the host's CPU holds a helper launch back; undefined lets it go. A hook never sleeps and never waits for the
+ * admit file, as its time limit is shared with the guards: it compares one read with the stored sample, and with none
+ * the launch goes.
+ */
+async function cpuRefusalOf(runtime, { kit, config }) {
+    const ceiling = cpuCeilingOf(runtime, deliveryPlaces(config.delivery, kit.paths).hostLock, config);
+    const answer = await ceiling.look(await ceiling.glance(), LIGHT_START);
+    return answer.kind === 'room' ? undefined : `${ceilingFullText(answer)}. Do this part in this session, or launch the helper once the host has room: teamrig pipeline shows what runs.`;
+}
+/**
  * The reply at each helper launch: rule 8's helper default as model context (`helperLaunchReminder`), plus the
  * budget's refusal when it holds the launch back (what it would have asked a person about is refused too, see
- * `heldBack`).
+ * `heldBack`), else the full host's (`cpuRefusalOf`).
  */
 export async function helperGateReply(runtime, scope, transcript) {
     const gate = await budgetGateOf(runtime, scope, transcript);
     const context = helperLaunchReminder(scope.config.budget.subagentWeight);
-    return gate.kind === 'allow' ? { context } : { ...heldBack(gate.kind, gate.reason), context };
+    if (gate.kind !== 'allow') {
+        return { ...heldBack(gate.kind, gate.reason), context };
+    }
+    const full = await cpuRefusalOf(runtime, scope);
+    return full === undefined ? { context } : { ...heldBack('deny', full), context };
 }

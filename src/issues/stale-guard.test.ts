@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { outsideText } from '../outside-text/outside-text.ts';
 import { FakeIssueHost, heldRead, type GivenRead } from '../testing/fake-issue-host.ts';
 import { assertSameHeld } from '../testing/held-texts.ts';
-import { draftOf, postOf } from '../testing/open-post-gate.ts';
+import { discussionDraftOf, draftOf, postOf } from '../testing/open-post-gate.ts';
 import type { IssueTarget } from './host.ts';
 import { markOf, type Seen, type ThreadMark } from './seen.ts';
 import { seenRef } from './seen-store.ts';
@@ -162,8 +162,17 @@ describe('the stale-write gate (T3211)', () => {
     assert.deepEqual(guard.kept().map((seen) => seen.mark), [givenMark(READ)]);
   });
 
+  it('opens a discussion with no thread read, as a new one has none to be stale (T7756)', async () => {
+    const host = new FakeIssueHost();
+    const guard = guarded(host);
+    const draft = { repo: 'acme/web', category: 'Ideas', title: 'A dark theme', body: 'What would it change?' };
+    assert.deepEqual(await guard.discussions?.openDiscussion(discussionDraftOf(draft)), { kind: 'opened', number: 1, url: 'https://host.example/acme/web/discussions/1' });
+    assert.deepEqual(host.calls, [{ kind: 'discussion', draft }]);
+    assert.deepEqual(guard.kept(), []);
+  });
+
   it('stops every guarded write on a tracker with no whole read, and carries the capabilities it lacks as absent', async () => {
-    const host = new FakeIssueHost().holdsRead(7, READ).withoutThreadReads().withoutReopen().withoutRenames().withoutTransfer();
+    const host = new FakeIssueHost().holdsRead(7, READ).withoutThreadReads().withoutReopen().withoutRenames().withoutTransfer().withoutDiscussions();
     const guard = guarded(host);
     const reason = 'the test host cannot read a thread whole (tracker.threadReads), so no write on acme/web#7 can be checked as you read it';
     assert.deepEqual(await guard.comment(TARGET, postOf('Thanks')), { kind: 'failed', reason });
@@ -172,6 +181,7 @@ describe('the stale-write gate (T3211)', () => {
     assert.equal(guard.reopen, undefined);
     assert.equal(guard.renames, undefined);
     assert.equal(guard.transfers, undefined);
+    assert.equal(guard.discussions, undefined);
     assert.deepEqual(host.calls, []);
   });
 

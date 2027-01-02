@@ -77,12 +77,13 @@ small step is killed after `smallMaxRunMinutes` (10), since a hung one holds bac
 most `delivery.queue.maxHeavyParallel` (2) at once, so two builds that fit in memory no longer wait for each other
 (the second one joins only while `delivery.queue.heavyIdleCpuPct` (25) of the CPU is idle, so two test runs do not
 slow each other into their time limits, and a test, push or merge step never beside another one, as
-`delivery.queue.allCoreKinds` says; any other step waits, up to `delivery.queue.cpuWaitMinutes` (5) for the whole line, while less than
-`delivery.queue.busyIdleCpuPct` (10) of the CPU is idle), while a merge, a deploy and a step queued with `--exclusive` take the lock and wait for every step sharing the host to
+`delivery.queue.allCoreKinds` says; no step starts at all while more than `host.cpuMaxPct` (95) of the CPU is used,
+whatever program uses it), while a merge, a deploy and a step queued with `--exclusive` take the lock and wait for every step sharing the host to
 end, so they run alone. With `admission: serial` a heavy step takes the lock that way too; a team whose own deploy
 tool takes the lock file without first waiting for the shares in `<lock>.shared` to end sets it, so no roll starts
 beside two builds. A step that starts on a busy host gets `TEAMRIG_CPU_WORKERS`, the number of processes to run at
-once, and a longer time limit. Have your test runner read it, for example
+once, and a longer time limit. On an idler host a heavy step still gets it, at most `host.cpuMaxPct` of the cores, with
+its usual time limit, so one test run does not fill the host. Have your test runner read it, for example
 `vitest run --maxWorkers=${TEAMRIG_CPU_WORKERS:-8}` in a POSIX shell.
 
 A repository's git hooks can wrap their checks in `teamrig queue`, so a plain `git commit` takes the host lock for
@@ -310,6 +311,9 @@ too, so unfreeze it first.
   ```text
   WITHDRAWN heavy: build api, waiting since 2030-01-08 11:58 IST: it stops at its next look
   ```
+
+  A step queued with `--detach` is also named by its run id, `--what <id>`. Never stop the process its log names: it is
+  the dispatcher that runs every session's detached steps.
 
 - **A shell that ended:** each step watches the processes that started it, up to the tab's Claude Code. Once one
   ends, a waiting step runs nothing, and a running one is killed with every process it started, recorded as exit 129,

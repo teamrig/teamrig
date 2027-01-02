@@ -22,6 +22,10 @@ function parseClaim(text) {
         return undefined;
     }
 }
+/** The admit file of the host lock at `lockPath`. */
+export function admitFileOf(lockPath) {
+    return `${lockPath}.admit`;
+}
 /**
  * The host's admit file, `<lock>.admit`: one admission at a time holds it while it reads the host's room and takes its
  * share of it, so two admissions never both read the same room as free. It is created whole, naming its process, and

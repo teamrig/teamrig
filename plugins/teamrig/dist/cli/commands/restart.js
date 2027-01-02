@@ -19,6 +19,7 @@ import { WakeAsks } from "../../wake/asks.js";
 import { onePositional, requiredFlag, UsageError } from "../args.js";
 import { fileRoutesOf, hostProgramsOf, leadLaunchOf, sessionProcessCheckOf, transcriptsOf } from "../host.js";
 import { openKit, reloadTeamConfig, requireConfig, rosterOf, teamZone } from "../kit.js";
+import { cpuHoldOf } from "../headroom.js";
 import { EXIT } from "../runtime.js";
 import { inboxDepsOf } from "../inbox-deps.js";
 import { hiddenVariablesOf } from "../secret-env.js";
@@ -116,6 +117,8 @@ export async function restart(args, runtime) {
         asks: new ClearAsks(runtime.files, clearAskDir(kit.paths.kitHome)),
         restore: new RestoreRegistry(runtime.files, restoreSessionsDir(kit.paths.kitHome)),
         isSessionProcess: sessionProcessCheckOf(runtime),
+        // The lead decides which sessions run, so its tab never waits for room, as in `open`.
+        tabHold: async () => (id === roster.holderOf('lead') ? undefined : cpuHoldOf(runtime, kit.paths, config)),
         openTab: async () => {
             // A restart is never typed by a person: its tab keeps the focus where the owner left it (T2510).
             const tab = { team, id, name, project, prompt: refreshPrompt(team, id, store.handoverPath(id)), terminal: terminalOf(config, id), teamWindow: config.open.teamWindow, focus: 'keep' };

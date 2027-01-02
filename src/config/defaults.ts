@@ -19,6 +19,7 @@ import type {
   GithubConfig,
   IssueFieldsConfig,
   HeadroomConfig,
+  HostLoadConfig,
   IdleConfig,
   ExecConfig,
   HiringConfig,
@@ -512,6 +513,12 @@ export const DEFAULT_REFRESH: RefreshConfig = {
 };
 
 /**
+ * Nothing new starts over 95% of the host's CPU (owner order, T8427): past it each start only slows what runs, and a
+ * host that is never quite full keeps some CPU for its person.
+ */
+export const DEFAULT_HOST_LOAD: HostLoadConfig = { cpuMaxPct: 95 };
+
+/**
  * A session is counted at 1.2 GB (on 10-19, 18 sessions held 21.9 GB with their helpers and MCP servers), and the
  * commit charge stays at most 92% with it (it reached 100% that morning, and Claude Code then killed running steps).
  * A session quiet 15 minutes may be closed: the owner's pick on 12-21, down from 30 (11-19) and an hour (10-19). A new
@@ -609,8 +616,6 @@ export const DEFAULT_QUEUE: QueueConfig = {
   maxHeavyParallel: 2,
   maxSmallParallel: 4,
   heavyIdleCpuPct: 25,
-  busyIdleCpuPct: 10,
-  cpuWaitMinutes: 5,
   allCoreKinds: ['test', 'push', 'merge', 'ship'],
   waitOnAfter: true,
   afterAlertMinutes: 120,

@@ -21,7 +21,7 @@ import { PREFIX_PATTERN } from "../readonly-shell/rules.js";
 import { CORE_RULE_KEYS, isCoreRuleKey } from "../rules/keys.js";
 import { isNeedKind, NEED_KINDS } from "../tabs/need-kind.js";
 import { isNoticeKind, NOTICE_KINDS } from "../chat/kind.js";
-import { DEFAULT_ALERTS, DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES, DEFAULT_COMMITS, DEFAULT_CONTEXT_FILES, DEFAULT_MEMORY, DEFAULT_FREEZES, DEFAULT_DECISIONS, DEFAULT_DELIVERY_WAIT, DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_PASS_ENV, DEFAULT_GITHUB, DEFAULT_SYNC, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_EXEC, DEFAULT_CHANGES, DEFAULT_LEVELS, DEFAULT_LICENSES, DEFAULT_LOCK, DEFAULT_LEAD_BOUNDARY, DEFAULT_TURN_LOG, DEFAULT_NEEDS_YOU, DEFAULT_CHAT, DEFAULT_MEETING_NOTICES, DEFAULT_GUARDS, DEFAULT_LOOPS, DEFAULT_MERGE_REMOTE, DEFAULT_MERGE_CHECKS, DEFAULT_MESSAGES, DEFAULT_HEADROOM, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_OWNER_GATES, DEFAULT_PLUGIN_DIRS, DEFAULT_SECURITY_GATES, DEFAULT_HOSTS, DEFAULT_COMMIT_GUARD, DEFAULT_DB_WRITE_GUARD, DEFAULT_SECRET_GUARD, DEFAULT_PUBLIC_TEXT, DEFAULT_PACKAGE_GUARD, DEFAULT_PERMISSIONS, DEFAULT_POLICY, DEFAULT_PROMPTS, DEFAULT_PUSH_GUARD, DEFAULT_READONLY_SHELL, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_SCALE_OUT, DEFAULT_SESSION_SHARE, DEFAULT_SKILLS, DEFAULT_STATUS_LINE, DEFAULT_PRIORITIES, DEFAULT_STACK_CHECK, DEFAULT_STEPS, DEFAULT_TESTS, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES, DEFAULT_MEETING, QUEUE_TTL_MARGIN_MINUTES, DEFAULT_UI, DEFAULT_OWNER, } from "./defaults.js";
+import { DEFAULT_ALERTS, DEFAULT_BUDGET, DEFAULT_BURST, DEFAULT_RUSH, DEFAULT_REPLIES, DEFAULT_COMMITS, DEFAULT_CONTEXT_FILES, DEFAULT_MEMORY, DEFAULT_FREEZES, DEFAULT_DECISIONS, DEFAULT_DELIVERY_WAIT, DEFAULT_CHECK_TIMEOUT_SECONDS, DEFAULT_PASS_ENV, DEFAULT_GITHUB, DEFAULT_SYNC, DEFAULT_ISSUE_FIELDS, DEFAULT_QUEUE, DEFAULT_HIRING, DEFAULT_EXEC, DEFAULT_CHANGES, DEFAULT_LEVELS, DEFAULT_LICENSES, DEFAULT_LOCK, DEFAULT_LEAD_BOUNDARY, DEFAULT_TURN_LOG, DEFAULT_NEEDS_YOU, DEFAULT_CHAT, DEFAULT_MEETING_NOTICES, DEFAULT_GUARDS, DEFAULT_LOOPS, DEFAULT_MERGE_REMOTE, DEFAULT_MERGE_CHECKS, DEFAULT_MESSAGES, DEFAULT_HEADROOM, DEFAULT_HOST_LOAD, DEFAULT_IDLE, DEFAULT_OPEN, DEFAULT_OWNER_GATES, DEFAULT_PLUGIN_DIRS, DEFAULT_SECURITY_GATES, DEFAULT_HOSTS, DEFAULT_COMMIT_GUARD, DEFAULT_DB_WRITE_GUARD, DEFAULT_SECRET_GUARD, DEFAULT_PUBLIC_TEXT, DEFAULT_PACKAGE_GUARD, DEFAULT_PERMISSIONS, DEFAULT_POLICY, DEFAULT_PROMPTS, DEFAULT_PUSH_GUARD, DEFAULT_READONLY_SHELL, DEFAULT_REFRESH, DEFAULT_REGISTER, DEFAULT_SCALE_OUT, DEFAULT_SESSION_SHARE, DEFAULT_SKILLS, DEFAULT_STATUS_LINE, DEFAULT_PRIORITIES, DEFAULT_STACK_CHECK, DEFAULT_STEPS, DEFAULT_TESTS, DEFAULT_WAKE, DEFAULT_STABLE_PERIODS, DEFAULT_BRANCHES, DEFAULT_MEETING, QUEUE_TTL_MARGIN_MINUTES, DEFAULT_UI, DEFAULT_OWNER, } from "./defaults.js";
 import { OWNER_PROOF_ADAPTERS, isOwnerProofAdapterId } from "../owner-proof/port.js";
 import { SIGNATURE_ALGORITHMS, isSignatureAlgorithm, pinKeyProblem } from "../owner-proof/pin.js";
 import { isApprovalWord, isEffort, isModel, isSandboxName, isTerminalName } from "./launch.js";
@@ -63,6 +63,8 @@ const ENV_VARIABLE = (name) => /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) ? unde
 const SECRET_KEY = (name) => /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(name) ? undefined : 'expected a key name: a letter or _, then at most 63 letters, digits, _, . or -';
 /** The key shape the skills lint recognises in frontmatter. */
 const isFrontmatterKey = (key) => (/^[A-Za-z0-9_-]+$/.test(key) ? undefined : 'expected a frontmatter key: letters, digits, _ or -');
+/** A config key's dotted path, as `teamrig config set` takes it: `open.idle.reopenForDueToday`. */
+const configKeyCheck = (key) => (/^[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+$/.test(key) ? undefined : 'expected a config key such as open.idle.reopenForDueToday');
 /** A git trailer key, such as `Large-commit`. */
 const isTrailerKey = (key) => /^[A-Za-z][A-Za-z0-9-]{0,39}$/.test(key) ? undefined : 'expected a trailer key: a letter, then at most 39 letters, digits or -';
 const isDisplayName = (name) => {
@@ -384,6 +386,7 @@ export function parseConfig(raw, above) {
     const messages = read.section(raw, 'messages', '');
     const pushGuard = read.section(raw, 'pushGuard', '');
     const lock = read.section(raw, 'lock', '');
+    const host = read.section(raw, 'host', '');
     const tabStatus = read.section(raw, 'tabStatus', '');
     const pickerGuard = read.section(raw, 'pickerGuard', '');
     const cliOnPath = read.section(raw, 'cliOnPath', '');
@@ -425,6 +428,7 @@ export function parseConfig(raw, above) {
             pollMs: read.integer(lock, 'pollMs', 'lock', DEFAULT_LOCK.pollMs, { min: 10 }),
             waitMs: read.integer(lock, 'waitMs', 'lock', DEFAULT_LOCK.waitMs, { min: 0 }),
         },
+        host: { cpuMaxPct: read.integer(host, 'cpuMaxPct', 'host', DEFAULT_HOST_LOAD.cpuMaxPct, CONFIG_LIMITS.hostCpuMaxPct) },
         exec: parseExec(read, read.section(raw, 'exec', '')),
         changes: parseChanges(read, read.section(raw, 'changes', '')),
         pushGuard: {
@@ -497,6 +501,9 @@ export function parseConfig(raw, above) {
         open: parseOpen(read, read.section(raw, 'open', ''), sessions),
         statusLine: parseStatusLine(read, read.section(raw, 'statusLine', '')),
         priorities: parsePriorities(read, read.section(raw, 'priorities', '')),
+        featureHints: {
+            dismiss: read.stringList(read.section(raw, 'featureHints', ''), 'dismiss', 'featureHints', [], configKeyCheck, CONFIG_LIMITS.featureHintsDismiss.maxItems),
+        },
         launch,
         paths: parsePaths(read, read.section(raw, 'paths', '')),
     };
@@ -1392,6 +1399,9 @@ function parseDeployCheck(read, value, path) {
  * outlives its lock, and a small step's limit longer than a step's is cut to it.
  */
 function parseQueue(read, raw) {
+    for (const key of ['busyIdleCpuPct', 'cpuWaitMinutes']) {
+        read.dropped(raw, key, 'delivery.queue', 'host.cpuMaxPct says how busy the host may be for a step to start, with no time after which one starts anyway');
+    }
     const path = 'delivery.queue';
     const lockPath = read.optionalString(raw, 'lockPath', path, isPathText);
     const lockTtlMinutes = read.integer(raw, 'lockTtlMinutes', path, DEFAULT_QUEUE.lockTtlMinutes, CONFIG_LIMITS.queueLockTtlMinutes);
@@ -1427,8 +1437,6 @@ function parseQueue(read, raw) {
         maxHeavyParallel: read.integer(raw, 'maxHeavyParallel', path, DEFAULT_QUEUE.maxHeavyParallel, CONFIG_LIMITS.queueMaxHeavyParallel),
         maxSmallParallel: read.integer(raw, 'maxSmallParallel', path, DEFAULT_QUEUE.maxSmallParallel, CONFIG_LIMITS.queueMaxSmallParallel),
         heavyIdleCpuPct: read.integer(raw, 'heavyIdleCpuPct', path, DEFAULT_QUEUE.heavyIdleCpuPct, CONFIG_LIMITS.queueHeavyIdleCpuPct),
-        busyIdleCpuPct: read.integer(raw, 'busyIdleCpuPct', path, DEFAULT_QUEUE.busyIdleCpuPct, CONFIG_LIMITS.queueBusyIdleCpuPct),
-        cpuWaitMinutes: read.integer(raw, 'cpuWaitMinutes', path, DEFAULT_QUEUE.cpuWaitMinutes, CONFIG_LIMITS.queueCpuWaitMinutes),
         allCoreKinds: read.list(raw, 'allCoreKinds', path, DEFAULT_QUEUE.allCoreKinds, stepKind, STEP_KINDS.length),
         waitOnAfter: read.boolean(raw, 'waitOnAfter', path, DEFAULT_QUEUE.waitOnAfter),
         afterAlertMinutes: read.integer(raw, 'afterAlertMinutes', path, DEFAULT_QUEUE.afterAlertMinutes, CONFIG_LIMITS.queueAfterAlertMinutes),

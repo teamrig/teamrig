@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { TimeZone } from '../core/zone.ts';
 import { FakeClock } from '../testing/fake-clock.ts';
-import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
+import { FakeCpuCounters } from '../testing/fake-cpu-counters.ts';
 import { FakeHostMemory, noLoadingTabs } from '../testing/fake-host-memory.ts';
 import { MemoryFiles } from '../testing/memory-files.ts';
 import { refusalOf, takeWhenClear, type ClearancePhase, type ClearanceRequest, type Readiness } from './clearance.ts';
@@ -11,6 +11,7 @@ import { heldBy, OTHER, waiterAhead } from '../testing/held-lock.ts';
 import { withdrawnLock } from '../testing/withdrawn-lock.ts';
 import type { AdmissionRules } from './admission.ts';
 import { fixedAdmission } from '../testing/fixed-admission.ts';
+import { CpuCeiling } from './cpu-ceiling.ts';
 import { CpuGate } from './cpu.ts';
 import { HostLock, type HostLockInfo } from './host-lock.ts';
 import { MemoryGate } from './memory-gate.ts';
@@ -44,12 +45,13 @@ interface World {
 /**
  * A deploy step's lock over files in memory at 10:00, waiting at most `maxWaitMs`; with `memory`, the step passes a
  * memory gate over that host first (the config defaults; its read gaps take no time); with `admission`, the line is
- * ordered by those rules; with `cpu`, the step passes a CPU gate over that host (the config defaults).
+ * ordered by those rules; with `busyPct`, the step passes the CPU ceiling of a host that busy (the config defaults).
  */
-function world(initial: Readonly<Record<string, string>> = {}, maxWaitMs: number = 60 * 60_000, memory?: FakeHostMemory, admission?: AdmissionRules, cpu?: FakeHostCpu): World {
+function world(initial: Readonly<Record<string, string>> = {}, maxWaitMs: number = 60 * 60_000, memory?: FakeHostMemory, admission?: AdmissionRules, busyPct?: number): World {
   const files = new MemoryFiles(initial);
   const clock = new FakeClock('2030-01-08T10:00:00Z');
   const [asked, tickets]: [unknown[], string[]] = [[], []];
+  const cpu = new FakeCpuCounters(clock, busyPct);
   const lock = new HostLock(LOCK_PATH, 150 * 60_000, {
     files,
     clock,
@@ -64,7 +66,9 @@ function world(initial: Readonly<Record<string, string>> = {}, maxWaitMs: number
     zone: TimeZone.UTC,
     ...(memory === undefined ? {} : { memory: new MemoryGate(memory, async () => undefined, { floorMb: 4096, heavyReserveMb: 4096, commitMaxPct: 92 }, noLoadingTabs) }),
     ...(admission === undefined ? {} : { admission: fixedAdmission(admission) }),
-    ...(cpu === undefined ? {} : { cpu: new CpuGate(cpu, async () => undefined, { heavyIdleCpuPct: 25, busyIdleCpuPct: 10, cpuWaitMinutes: 5, allCoreKinds: [] }) }),
+    ...(busyPct === undefined
+      ? {}
+      : { cpu: new CpuGate(cpu, clock.sleep, { heavyIdleCpuPct: 25, allCoreKinds: [] }), ceiling: new CpuCeiling(LOCK_PATH, 95, { cpu, files, clock, sleep: clock.sleep }) }),
   });
   const [waits, causes]: [string[], WaitCause[]] = [[], []];
   const onWait: ClearanceRequest['onWait'] = (told) => {
@@ -105,7 +109,7 @@ describe('takeWhenClear', () => {
   });
 
   it('hands on the idle CPU the lock was taken on (T7734)', async () => {
-    const { clock, lock, request } = world({}, 60 * 60_000, undefined, undefined, new FakeHostCpu(33));
+    const { clock, lock, request } = world({}, 60 * 60_000, undefined, undefined, 67);
     const clearance = await takeWhenClear(answers(GO), { lock, clock, sleep: clock.sleep }, request);
     assert.equal(clearance.kind === 'taken' ? clearance.startIdleCpuPct : clearance.kind, 33);
   });

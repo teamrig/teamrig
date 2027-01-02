@@ -78,7 +78,7 @@ export async function deployStatus(_args: ParsedArgs, runtime: CliRuntime): Prom
   const zone = teamZone(config, runtime);
   const places = deliveryPlaces(delivery, kit.paths);
   const say = (line: string): void => runtime.out.stdout(line);
-  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), zone);
+  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone);
   say(`host lock: ${lockText(await lock.state(), zone)}`);
   const shares = await lock.shares();
   if (shares.length > 0) {

@@ -2,6 +2,7 @@ import { exitText, isLogin, isRecord, LABEL_FILE, MAX_COMMENT, openPostText, out
 import { assigneeReadArgs, blockedByAddArgs, commentEditCall, commentReadArgs, subIssueRemoveArgs, commentsReadArgs, isCommentIdText, fieldValueSetArgs, pullFilesArgs, issueAssignArgs, issueAssigneeReadArgs, issueUnassignArgs, issueBodyCall, issueCloseArgs, issueReopenArgs, issueCommentCall, issueCreateCall, issueLabelAddArgs, issueLabelRemoveArgs, issueReadArgs, issueSearchArgs, searchTerms, widensSearch, issueTypeSetArgs, jobLogArgs, jobReadArgs, pullApproveArgs, pullEnqueueArgs, pullMergeArgs, pullReadArgs, pullStandArgs, reviewListArgs, BASE_BRANCH, commitReadArgs, pullCompareArgs, runReadArgs, runRerunArgs, labelReadArgs, labelCreateArgs, labelFileReadArgs, subIssueAddArgs, PULL_FILES_PAGE, WATCH_PATHS, watchProbeArgs, userReadArgs, viewerReadArgs, isRepoName, repoReadArgs, COMMENTS_PAGE, } from "./gh.js";
 import { probeAnswerOf } from "./probe.js";
 import { createdNumber, failureText, ghFailureKind, ISSUE_LIMIT, latestIssues, listIssues, PULL_PATH_MAX, readCommentsIn, readPullFilesIn, runRead, startFailureText, threadCommentsIn, unreachableText } from "./issues.js";
+import { openDiscussionThrough } from "./discussion.js";
 import { readFields } from "./fields.js";
 import { readBranchPulls } from "./branch-pulls.js";
 import { searchIn } from "./search.js";
@@ -350,6 +351,22 @@ export class GitHubIssueHost {
     transfers = {
         transferIssue: (target, toRepo) => transferThrough({ read: (repo, args, what) => this.read(repo, args, what), write: (issue, args, what) => this.writeOut(issue, { args }, what) }, target, toRepo),
     };
+    /**
+     * One discussion opened (discussion.ts): the read of the repository's categories, then the one allowlisted mutation
+     * (gh.ts isDiscussionCreate), its text stamped as an issue's is.
+     */
+    discussions = {
+        openDiscussion: (draft) => openDiscussionThrough({
+            read: (repo, args, what) => this.read(repo, args, what),
+            write: (repo, call) => this.discussionWrite(repo, call),
+            stamped: (body) => this.stamped(body),
+        }, draft),
+    };
+    /** The opening's write: a run stopped by a signal may still have opened it, so its line says to look before a rerun. */
+    async discussionWrite(repo, call) {
+        const run = await this.runWriteIn(repo, call, `open a discussion in ${repo}`);
+        return run.kind === 'exited' ? { kind: 'failed', reason: this.scanner.redact(discussionFailureText(repo, run.code, run.stderr, run.access)) } : run;
+    }
     async repoNameRead(via, repo) {
         const read = await this.read(via, repoReadArgs(repo), `the repository ${repo}`);
         if (read.kind !== 'found') {
@@ -825,8 +842,12 @@ export class GitHubIssueHost {
         return run;
     }
     /** One write's gh run: done with what gh printed, failed before or while gh ran, or exited non-zero with what it printed, for the caller to read. */
-    async runWrite(target, call, what) {
-        const access = await this.tokens.accessFor(target.repo);
+    runWrite(target, call, what) {
+        return this.runWriteIn(target.repo, call, `${what} ${targetText(target)}`);
+    }
+    /** One write's gh run in `repo`; `doing` words the whole act, for a run stopped on its way. */
+    async runWriteIn(repo, call, doing) {
+        const access = await this.tokens.accessFor(repo);
         if (access instanceof NoAccessError) {
             return { kind: 'failed', reason: access.message };
         }
@@ -838,7 +859,7 @@ export class GitHubIssueHost {
             return { kind: 'failed', reason: startFailureText(error) };
         }
         if (result.end.kind === 'signal') {
-            return { kind: 'failed', reason: `gh was stopped (${result.end.signal}) on its way to ${what} ${targetText(target)}: look on GitHub before a rerun` };
+            return { kind: 'failed', reason: `gh was stopped (${result.end.signal}) on its way to ${doing}: look on GitHub before a rerun` };
         }
         return result.end.code === 0 ? { kind: 'done', stdout: result.stdout } : { kind: 'exited', code: result.end.code, stderr: result.stderr, access };
     }
@@ -874,6 +895,22 @@ export function writeFailureText(target, what, code, stderr, access) {
             return `${shown} is not there for ${token}: check the number, and that the token reaches ${target.repo}`;
         case undefined:
             return plainLine(`gh api to ${what} ${shown} ${exitText(code, stderr)}`);
+    }
+}
+/** Why a discussion's opening failed, with the fix when it is a known one: a refused token, a missing Discussions write, no such repository. */
+export function discussionFailureText(repo, code, stderr, access) {
+    const token = `the token saved as ${access.credential}`;
+    switch (ghFailureKind(code, stderr)) {
+        case 'unreachable':
+            return unreachableText(token);
+        case 'no-login':
+            return `GitHub refused ${token} (expired or revoked?): create a new one and save it again with: ${access.save}`;
+        case 'no-permission':
+            return `${token} may not open a discussion in ${repo}: on GitHub, edit that token and set Discussions to Read and write; its text stays the same, so nothing needs saving again`;
+        case 'not-visible':
+            return `${repo} is not there for ${token}: check its name, and that the token reaches it`;
+        case undefined:
+            return plainLine(`gh api to open a discussion in ${repo} ${exitText(code, stderr)}`);
     }
 }
 /** Why a run's re-run failed, with the fix when it is a known one: a refused token, a missing Actions write, no such run. */

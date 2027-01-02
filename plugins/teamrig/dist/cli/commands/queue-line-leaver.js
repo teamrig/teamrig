@@ -7,8 +7,8 @@ import { lineAdmissionOf } from "../line-admission.js";
  * team's steps queue on. A copy that got its turn first is left to let it go itself.
  */
 export function teamLineLeaver(runtime, kit, config) {
-    const { delivery, open } = config;
-    const lock = hostLockOf(runtime, deliveryPlaces(delivery, kit.paths).hostLock, delivery.queue, open.headroom, lineAdmissionOf(runtime, kit, config), teamZone(config, runtime));
+    const { delivery } = config;
+    const lock = hostLockOf(runtime, deliveryPlaces(delivery, kit.paths).hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), teamZone(config, runtime));
     return async (runs) => {
         await lock.withdrawRuns(runs);
     };

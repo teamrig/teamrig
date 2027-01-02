@@ -28,8 +28,11 @@ export function agedPriority(priority, waitedMs, agingMinutes) {
 export function classOf(waiter, rules) {
     return waiter.request?.class ?? rules.defaultClass;
 }
-/** The line a waiter waits in: small when its ticket says its step is not heavy; a ticket naming no request (an older kit's, or one with none) waits in the heavy line, as all did before T3286. */
+/** The line a waiter waits in: light when it will hold no share, so no other step waits behind it; small when its ticket says its step is not heavy; a ticket naming no request (an older kit's, or one with none) waits in the heavy line, as all did before T3286. */
 export function laneOf(waiter) {
+    if (waiter.light === true) {
+        return 'light';
+    }
     return waiter.request?.heavy === false ? 'small' : 'heavy';
 }
 function byName(a, b) {
@@ -183,7 +186,8 @@ function passedOnShipSlot(before, mine, running) {
  * and one waiting on the ship slot, with each slot-taking waiter behind it, by a step that does not take it
  * ({@link passedOnShipSlot}, T2727). The first waiter not passed is the one that may take its turn, and while it waits
  * on the lock or memory, it holds every later one of its lane back. A step that passes still waits on its own memory
- * gate. `serial` keeps one line and passes no one.
+ * gate. A light step holds no share, so it stands behind every light one ahead of it and no other. `serial` keeps one line,
+ * the light steps in theirs, and passes no one.
  */
 export function placeInLine(order, name, running, rules, now) {
     const index = order.findIndex((ticket) => ticket.name === name);
@@ -191,11 +195,14 @@ export function placeInLine(order, name, running, rules, now) {
     if (mine === undefined) {
         return undefined;
     }
-    if (rules === undefined || rules.mode === 'serial') {
-        return { kind: 'inLine', ahead: order.slice(0, index) };
-    }
     const lane = laneOf(mine.waiter);
+    if (rules === undefined || rules.mode === 'serial') {
+        return { kind: 'inLine', ahead: order.slice(0, index).filter(({ waiter }) => (laneOf(waiter) === 'light') === (lane === 'light')) };
+    }
     const before = order.slice(0, index).filter(({ waiter }) => laneOf(waiter) === lane);
+    if (lane === 'light') {
+        return { kind: 'inLine', ahead: before };
+    }
     const cap = lane === 'small' ? 0 : rules.perSessionRunning;
     const runs = (session) => running.filter((step) => !step.small && step.session === session).length;
     const capped = (session) => cap > 0 && runs(session) >= cap;

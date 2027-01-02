@@ -36,6 +36,7 @@ export const LEAD_KEYS = new Set([
     'sync.scope.all', 'sync.scope.assigned', 'sync.scope.labels', 'sync.maxOpen', 'sync.maxNewPerSync',
     'decisions.batchTimesUtc', 'decisions.batchAt',
     'tabStatus.enabled', 'autoUpdate.suggestedChannel',
+    'featureHints.dismiss',
     'needsYou.enabled', 'needsYou.kinds', 'needsYou.osToast',
     'meeting.panel.enabled', 'meeting.spotlight.enabled', 'meeting.spotlight.dim', 'meeting.spotlight.breakthroughSeconds',
     'meeting.statusLine.enabled', 'meeting.statusLine.colour', 'meeting.statusLine.heldText',

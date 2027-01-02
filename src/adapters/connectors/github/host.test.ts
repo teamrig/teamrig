@@ -5,7 +5,7 @@ import { secretScanner } from '../../../testing/adapter-deps.ts';
 import { FakeCredentials, TEST_OWNERS } from '../../../testing/fake-credentials.ts';
 import { commentNode, FakeGh, ghCommit, ghIssue, ghPull, ghPullStand, labeledEvent, restComment, sentBody, sentOf, STAND_HEAD } from '../../../testing/fake-gh.ts';
 import { assertSameHeld } from '../../../testing/held-texts.ts';
-import { draftOf, labelPostOf, postOf } from '../../../testing/open-post-gate.ts';
+import { discussionDraftOf, draftOf, labelPostOf, postOf } from '../../../testing/open-post-gate.ts';
 import {
   assigneeReadArgs,
   COMMENTS_PAGE,
@@ -56,13 +56,15 @@ import {
   repoReadArgs,
   issueReadArgs,
   issueTransferArgs,
+  discussionCreateCall,
+  isAllowedGhCall,
   type GhRequest,
   type GhResult,
   type GhRunner,
 } from './gh.ts';
 import { fullNameIn, GitHubIssueHost, githubCommentId, issueIdIn, labelNamesIn, loginIn, postedCommentIn, pullMarkIn, threadIn, threadReadIn } from './host.ts';
 import { ISSUE_LIMIT, issuePageArgs } from './issues.ts';
-import { CLOSED_ISSUES_QUERY, PULL_PAGE_SIZE } from './queries.ts';
+import { CLOSED_ISSUES_QUERY, discussionCategoriesArgs, PULL_PAGE_SIZE } from './queries.ts';
 import { PULL_LIMIT } from './pulls.ts';
 import { COMMIT_FILES_MAX, COMPARE_COMMITS_MAX } from './pull-work.ts';
 import { RepoTokens } from './tokens.ts';
@@ -661,6 +663,32 @@ describe('GitHubIssueHost', () => {
       .failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Resource not accessible by personal access token (HTTP 403)\n' });
     const end = await hostWith(denied, new FakeCredentials().saves('teamrig-gh-acme', 'k')).transfers.transferIssue(TARGET, 'acme/docs');
     assert.ok(end.kind === 'failed' && end.reason.startsWith('the token saved as teamrig-gh-acme may not move acme/web#7'), JSON.stringify(end));
+  });
+
+  it("opens a discussion through its category read and the one allowlisted mutation, stamped, with the owner's token, and says a refused one in plain words (T7756)", async () => {
+    const written = { repo: 'acme/web', category: 'ideas', title: 'A dark theme', body: 'What would it change?' };
+    const draft = discussionDraftOf(written);
+    const gh = new FakeGh().hasDiscussions('acme/web', ['Q&A', 'Ideas']);
+    const host = hostWith(gh, new FakeCredentials().saves('teamrig-gh-acme', 'acme-issues-token'));
+    assert.deepEqual(await host.discussions.openDiscussion(draft), { kind: 'opened', number: 1, url: 'https://github.com/acme/web/discussions/1' });
+    assert.deepEqual(gh.ran.map(sentOf), [
+      { args: discussionCategoriesArgs('acme', 'web') },
+      discussionCreateCall({ repo: 'R_acme_web', category: 'DIC_kw2', title: written.title, body: withStampFooter(written.body) }),
+    ]);
+    assert.ok(gh.ran.every((request) => isAllowedGhCall(request)));
+    assert.deepEqual(gh.ran.map((request) => request.env['GH_TOKEN']), ['acme-issues-token', 'acme-issues-token']);
+    const refusals: readonly [string, string][] = [
+      ['gh: Resource not accessible by personal access token (HTTP 403)\n', 'the token saved as teamrig-gh-acme may not open a discussion in acme/web: on GitHub, edit that token and set Discussions to Read and write'],
+      ['gh: Bad credentials (HTTP 401)\n', 'GitHub refused the token saved as teamrig-gh-acme'],
+      ['gh: Something odd\n', 'gh api to open a discussion in acme/web exited with code 1: gh: Something odd'],
+    ];
+    for (const [stderr, reason] of refusals) {
+      const denied = new FakeGh().hasDiscussions('acme/web', ['Ideas']).failsWrite({ end: { kind: 'exited', code: 1 }, stdout: '', stderr });
+      const end = await hostWith(denied, new FakeCredentials().saves('teamrig-gh-acme', 'k')).discussions.openDiscussion(draft);
+      assert.ok(end.kind === 'failed' && end.reason.startsWith(reason), JSON.stringify(end));
+    }
+    const cut = new FakeGh().hasDiscussions('acme/web', ['Ideas']).failsWrite({ end: { kind: 'signal', signal: 'SIGTERM' }, stdout: '', stderr: '' });
+    assert.deepEqual(await hostWith(cut).discussions.openDiscussion(draft), { kind: 'failed', reason: 'gh was stopped (SIGTERM) on its way to open a discussion in acme/web: look on GitHub before a rerun' });
   });
 
   it("reads an issue's comments since a time with their claim match, and fails on an issue GitHub does not show", async () => {

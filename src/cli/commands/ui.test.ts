@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { APP, CliHarness, CONFIG_PATH, KIT, TEAM, type CliResult, type RunOptions } from '../../testing/cli-harness.ts';
+import { FakeCpuCounters } from '../../testing/fake-cpu-counters.ts';
 import { FakeHttp } from '../../testing/fake-http.ts';
 import { KEEP_FOCUS_ARGS_VAR } from '../../adapters/terminals/windows-terminal/scripts.ts';
 import { FakeProcesses, NO_POWERSHELL } from '../../testing/fake-processes.ts';
@@ -426,6 +427,23 @@ describe('teamrig ui', () => {
         ]);
         assert.deepEqual(processes.started.map((started) => started.args[0]), ['new-window']);
         assert.deepEqual(processes.ran, []);
+      });
+
+      it("is refused to an agent while the host's CPU is full, opens with a warning for a person, and asks nothing in a person's terminal (T8427)", async () => {
+        const FULL = 'host CPU 100% busy; nothing new starts over 95% (host.cpuMaxPct)';
+        const on = async (env: Readonly<Record<string, string>>, interactive: boolean): Promise<{ readonly result: CliResult; readonly processes: FakeProcesses; readonly reads: number }> => {
+          const { processes } = opening();
+          const kit = new CliHarness(TEAM);
+          const cpu = new FakeCpuCounters(kit.clock, 100);
+          const result = await runUi(kit, ['ui', '--mode', 'terminal'], { processes, env, interactive, cpu });
+          return { result, processes, reads: cpu.reads };
+        };
+        const agent = await on({ ...TMUX_ENV, CLAUDECODE: '1' }, false);
+        assert.deepEqual(agent.result, { code: EXIT.refused, stdout: [], stderr: [`REFUSED no room on the host to open the UI: ${FULL}. Try again once it has room: teamrig pipeline shows what runs`] });
+        assert.deepEqual([agent.processes.started, agent.processes.ran], [[], []]);
+        const person = await on(TMUX_ENV, false);
+        assert.equal(person.result.stderr[0], `WARN the UI opens on a full host: ${FULL}`);
+        assert.equal((await on({}, true)).reads, 0);
       });
 
       it('is refused, running no UI here, when nothing opens beside the session or in a window (T5760)', async () => {

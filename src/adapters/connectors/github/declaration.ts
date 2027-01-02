@@ -51,6 +51,7 @@ export const declaration: ConnectorDeclaration = {
     'tracker.close': SUPPORTED,
     'tracker.reopen': SUPPORTED,
     'tracker.transfer': SUPPORTED,
+    'tracker.discussion': SUPPORTED,
     'tracker.labels': SUPPORTED,
     'tracker.status-push': SUPPORTED,
     'tracker.assign': SUPPORTED,

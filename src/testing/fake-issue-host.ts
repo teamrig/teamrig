@@ -1,4 +1,4 @@
-import { targetText, type CloseReason, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type CommentReads, type HostPostedComment, type HostThreadComments, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type IssueTransfers, type HostTransfer, type LabelNaming, type ThreadReads, type LabelPost, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
+import { targetText, type CloseReason, type DiscussionDraft, type Discussions, type HostDiscussion, type HostAssignee, type HostComments, type HostRepoName, type RepoRenames, type HostEnd, type HostIssueId, type HostIssueLabels, type HostJobLog, type HostLabel, type HostLabelFile, type HostLinks, type HostList, type HostLanding, type HostOpen, type HostPullFiles, type HostPulls, type HostPullStand, type HostPullWork, type HostReach, type HostRerun, type HostSearch, type HostThread, type HostThreadRead, type HostUse, type HostViewer, type HostWatch, type CommentEdits, type CommentReads, type HostPostedComment, type HostThreadComments, type IssueDraft, type IssueHost, type IssueQuery, type IssueReopen, type IssueSearch, type IssueTarget, type IssueTransfers, type HostTransfer, type LabelNaming, type ThreadReads, type LabelPost, type LabelSpec, type LinkEnd, type PostMark, type PostMarks, type PullFileRead, type PullStand, type WatchMarks } from '../issues/host.ts';
 import type { FieldValue, HostField, HostFieldRead, IssueFields } from '../issues/fields.ts';
 import type { HostIssue, IssueComment, IssueThread, LinkedIssue, ThreadComment } from '../issues/issue.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
@@ -8,7 +8,7 @@ import type { HostPost, HostPosts } from '../issues/post.ts';
 import type { HostPull } from '../issues/pull.ts';
 import type { ScopeRequest } from '../sync/scope.ts';
 import type { PullMark, ThreadRead } from '../issues/thread-read.ts';
-import type { WrittenDraft } from './open-post-gate.ts';
+import type { WrittenDiscussion, WrittenDraft } from './open-post-gate.ts';
 
 /** The login a fake host's access, and FakeGh's token, belong to until a test says otherwise: the account the sync runs as. */
 export const FAKE_VIEWER = 'sync-bot';
@@ -45,6 +45,11 @@ export function writtenDraft(draft: IssueDraft): WrittenDraft {
   return { ...draft, title: openPostText(draft.title), body: openPostText(draft.body) };
 }
 
+/** `draft` with its title and body as text, as `writtenDraft` gives an issue's. */
+export function writtenDiscussion(draft: DiscussionDraft): WrittenDiscussion {
+  return { ...draft, title: openPostText(draft.title), body: openPostText(draft.body) };
+}
+
 /** One write a FakeIssueHost took. */
 export type HostCall =
   | { readonly kind: 'open'; readonly draft: WrittenDraft }
@@ -53,6 +58,7 @@ export type HostCall =
   | { readonly kind: 'close'; readonly target: IssueTarget; readonly reason?: CloseReason; readonly duplicateId?: number }
   | { readonly kind: 'reopen'; readonly target: IssueTarget }
   | { readonly kind: 'transfer'; readonly target: IssueTarget; readonly toRepo: string }
+  | { readonly kind: 'discussion'; readonly draft: WrittenDiscussion }
   | { readonly kind: 'label-add'; readonly target: IssueTarget; readonly labels: readonly string[] }
   | { readonly kind: 'label-remove'; readonly target: IssueTarget; readonly label: string }
   | { readonly kind: 'label-create'; readonly repo: string; readonly label: LabelSpec }
@@ -251,6 +257,27 @@ export class FakeIssueHost implements IssueHost {
   /** From now on, a move ends as `end`: refused or failed. */
   failsTransfer(end: Exclude<HostTransfer, { readonly kind: 'moved' }>): this {
     this.transferEnd = end;
+    return this;
+  }
+
+  private discussionEnd: HostDiscussion | undefined;
+  /** A discussion, recorded and opened as number 1, unless a test made it end otherwise (failsDiscussion) or took it away (withoutDiscussions). */
+  discussions?: Discussions = {
+    openDiscussion: (draft: DiscussionDraft): Promise<HostDiscussion> => {
+      this.calls.push({ kind: 'discussion', draft: writtenDiscussion(draft) });
+      return Promise.resolve(this.discussionEnd ?? { kind: 'opened', number: 1, url: `https://host.example/${draft.repo}/discussions/1` });
+    },
+  };
+
+  /** From now on, it has no discussions, as a tracker without the capability. */
+  withoutDiscussions(): this {
+    delete this.discussions;
+    return this;
+  }
+
+  /** From now on, a discussion's opening ends as `end`: refused or failed. */
+  failsDiscussion(end: Exclude<HostDiscussion, { readonly kind: 'opened' }>): this {
+    this.discussionEnd = end;
     return this;
   }
 

@@ -56,6 +56,7 @@ import {
   DEFAULT_MERGE_CHECKS,
   DEFAULT_MESSAGES,
   DEFAULT_HEADROOM,
+  DEFAULT_HOST_LOAD,
   DEFAULT_IDLE,
   DEFAULT_OPEN,
   DEFAULT_OWNER_GATES,
@@ -342,6 +343,9 @@ const SECRET_KEY: Check<string> = (name) =>
 
 /** The key shape the skills lint recognises in frontmatter. */
 const isFrontmatterKey: Check<string> = (key) => (/^[A-Za-z0-9_-]+$/.test(key) ? undefined : 'expected a frontmatter key: letters, digits, _ or -');
+
+/** A config key's dotted path, as `teamrig config set` takes it: `open.idle.reopenForDueToday`. */
+const configKeyCheck: Check<string> = (key) => (/^[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+$/.test(key) ? undefined : 'expected a config key such as open.idle.reopenForDueToday');
 
 /** A git trailer key, such as `Large-commit`. */
 const isTrailerKey: Check<string> = (key) =>
@@ -697,6 +701,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
   const messages = read.section(raw, 'messages', '');
   const pushGuard = read.section(raw, 'pushGuard', '');
   const lock = read.section(raw, 'lock', '');
+  const host = read.section(raw, 'host', '');
   const tabStatus = read.section(raw, 'tabStatus', '');
   const pickerGuard = read.section(raw, 'pickerGuard', '');
   const cliOnPath = read.section(raw, 'cliOnPath', '');
@@ -753,6 +758,7 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
       pollMs: read.integer(lock, 'pollMs', 'lock', DEFAULT_LOCK.pollMs, { min: 10 }),
       waitMs: read.integer(lock, 'waitMs', 'lock', DEFAULT_LOCK.waitMs, { min: 0 }),
     },
+    host: { cpuMaxPct: read.integer(host, 'cpuMaxPct', 'host', DEFAULT_HOST_LOAD.cpuMaxPct, CONFIG_LIMITS.hostCpuMaxPct) },
     exec: parseExec(read, read.section(raw, 'exec', '')),
     changes: parseChanges(read, read.section(raw, 'changes', '')),
     pushGuard: {
@@ -853,6 +859,9 @@ export function parseConfig(raw: JsonRecord, above?: AccountBudget): ConfigParse
     open: parseOpen(read, read.section(raw, 'open', ''), sessions),
     statusLine: parseStatusLine(read, read.section(raw, 'statusLine', '')),
     priorities: parsePriorities(read, read.section(raw, 'priorities', '')),
+    featureHints: {
+      dismiss: read.stringList(read.section(raw, 'featureHints', ''), 'dismiss', 'featureHints', [], configKeyCheck, CONFIG_LIMITS.featureHintsDismiss.maxItems),
+    },
     launch,
     paths: parsePaths(read, read.section(raw, 'paths', '')),
   };
@@ -1802,6 +1811,9 @@ function parseDeployCheck(read: ConfigReader, value: unknown, path: string): Dep
  * outlives its lock, and a small step's limit longer than a step's is cut to it.
  */
 function parseQueue(read: ConfigReader, raw: JsonRecord): QueueConfig {
+  for (const key of ['busyIdleCpuPct', 'cpuWaitMinutes']) {
+    read.dropped(raw, key, 'delivery.queue', 'host.cpuMaxPct says how busy the host may be for a step to start, with no time after which one starts anyway');
+  }
   const path = 'delivery.queue';
   const lockPath = read.optionalString(raw, 'lockPath', path, isPathText);
   const lockTtlMinutes = read.integer(raw, 'lockTtlMinutes', path, DEFAULT_QUEUE.lockTtlMinutes, CONFIG_LIMITS.queueLockTtlMinutes);
@@ -1837,8 +1849,6 @@ function parseQueue(read: ConfigReader, raw: JsonRecord): QueueConfig {
     maxHeavyParallel: read.integer(raw, 'maxHeavyParallel', path, DEFAULT_QUEUE.maxHeavyParallel, CONFIG_LIMITS.queueMaxHeavyParallel),
     maxSmallParallel: read.integer(raw, 'maxSmallParallel', path, DEFAULT_QUEUE.maxSmallParallel, CONFIG_LIMITS.queueMaxSmallParallel),
     heavyIdleCpuPct: read.integer(raw, 'heavyIdleCpuPct', path, DEFAULT_QUEUE.heavyIdleCpuPct, CONFIG_LIMITS.queueHeavyIdleCpuPct),
-    busyIdleCpuPct: read.integer(raw, 'busyIdleCpuPct', path, DEFAULT_QUEUE.busyIdleCpuPct, CONFIG_LIMITS.queueBusyIdleCpuPct),
-    cpuWaitMinutes: read.integer(raw, 'cpuWaitMinutes', path, DEFAULT_QUEUE.cpuWaitMinutes, CONFIG_LIMITS.queueCpuWaitMinutes),
     allCoreKinds: read.list(raw, 'allCoreKinds', path, DEFAULT_QUEUE.allCoreKinds, stepKind, STEP_KINDS.length),
     waitOnAfter: read.boolean(raw, 'waitOnAfter', path, DEFAULT_QUEUE.waitOnAfter),
     afterAlertMinutes: read.integer(raw, 'afterAlertMinutes', path, DEFAULT_QUEUE.afterAlertMinutes, CONFIG_LIMITS.queueAfterAlertMinutes),

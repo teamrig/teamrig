@@ -41,6 +41,7 @@ const CHILD_TAKES = {
     ownerGates: 'copy',
     pluginDirs: 'copy',
     securityGates: 'copy',
+    host: 'copy',
     hosts: 'copy',
     ruleConflicts: 'copy',
     messages: 'copy',
@@ -89,6 +90,7 @@ const CHILD_TAKES = {
     statusLine: 'copy',
     priorities: 'copy',
     levels: 'copy',
+    featureHints: 'copy',
 };
 const TAKES = new Map(Object.entries(CHILD_TAKES));
 /**

@@ -1,5 +1,63 @@
 # Changelog
 
+## [0.620.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.619.0...teamrig-v0.620.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **queue:** no queued step starts while over host.cpuMaxPct of the CPU is used
+
+### Features
+
+* **check:** OFF-HELPS tells the lead of an off-by-default feature the team's data says would help ([#1864](https://github.com/teamrig/teamrig/issues/1864)) ([d4ee946](https://github.com/teamrig/teamrig/commit/d4ee946b33ec5c777670a26fe6e9ca60a47dc867))
+* **cli:** github discussion create opens a discussion on a team repository (T7756) ([401537f](https://github.com/teamrig/teamrig/commit/401537f9fb6830aed7c36e499a5b932ea3fe8de6))
+* **cli:** withdraw --what takes a detached run's id, and lists a step by it (T7088) ([e342df1](https://github.com/teamrig/teamrig/commit/e342df140816552a3a59e89c0bce974b803f0b42))
+* **config:** featureHints.dismiss lists the off-by-default features the lead silenced ([#1864](https://github.com/teamrig/teamrig/issues/1864)) ([21439a3](https://github.com/teamrig/teamrig/commit/21439a36efa44e72df2868d24b39617d47ba81fa))
+* **github:** the connector opens a discussion (T7756) ([d4c5a55](https://github.com/teamrig/teamrig/commit/d4c5a551f832713fee42e16f6629ebac4760fc56))
+* **hook:** a helper launch is refused while the host's CPU is full ([e308798](https://github.com/teamrig/teamrig/commit/e3087981f9ef12db86374a3256304d7e039a165d))
+* **hosts:** a host's plugin port plans the marketplace's own auto-update, a person's choice kept (T7650) ([a2f8e10](https://github.com/teamrig/teamrig/commit/a2f8e103913c3fcc71fd7d29d9f6079617db9bfa))
+* **install:** install and setup hosts turn on the AI CLI's own update of teamrig's marketplace (T7650) ([b3cae36](https://github.com/teamrig/teamrig/commit/b3cae36629a42151eb389a160aeedbd5ddb575e9))
+* **issues:** a tracker may open a discussion, an optional capability (T7756) ([c7e218a](https://github.com/teamrig/teamrig/commit/c7e218ab87db6bb4667a7bcc3b5f148346fce130))
+* **kit:** kit auto-update follows the stable channel for a person who never chose (T7650) ([a6cfcca](https://github.com/teamrig/teamrig/commit/a6cfccaf6860997f6979bbd95e61bb3783b1de0b))
+* **open:** no tab opens while the host's CPU is full ([cb22d86](https://github.com/teamrig/teamrig/commit/cb22d8689b60cd7cbc056d3c26a56962d36b86be))
+* **queue:** a follow wait's record carries its detached run (T7088) ([84e78fa](https://github.com/teamrig/teamrig/commit/84e78fa1dce6a041db16a639da63a0ab182d1289))
+* **queue:** a heavy step runs no more processes at once than the CPU ceiling leaves room for (T8427) ([5272ba0](https://github.com/teamrig/teamrig/commit/5272ba04fad8012d6eab164303ee2d22f80ec279))
+* **queue:** a person is told once the CPU has held queued work for an hour ([2b1ce71](https://github.com/teamrig/teamrig/commit/2b1ce71681e32c38a055e8d6056cc91ae2a567c1))
+* **queue:** no queued step starts while over host.cpuMaxPct of the CPU is used ([550fa5e](https://github.com/teamrig/teamrig/commit/550fa5e71ffffd9b43927a0dcb3ac628ec873d43))
+* **queue:** one shared reading of the host's CPU says whether a start fits ([b1c01c8](https://github.com/teamrig/teamrig/commit/b1c01c86f229ab0000e812cb0e1bb2b317dd52c3))
+* **refresh:** a restart that needs a new tab waits for the host's CPU ([ae96f0a](https://github.com/teamrig/teamrig/commit/ae96f0a6bb92a08c6d3b72e34f46f15aa88a69ec))
+* **setup:** a team split copies featureHints to the child, as it does every setting ([#1864](https://github.com/teamrig/teamrig/issues/1864)) ([0e643d5](https://github.com/teamrig/teamrig/commit/0e643d5461430b24a49497f3a2f87e7080f7b32d))
+* **ui:** an agent opens no UI window while the host's CPU is full ([537a419](https://github.com/teamrig/teamrig/commit/537a41980e2abbc22d303e1931f68caca342fa0c))
+* **wake:** a wake the host has no CPU for is held as one file, by urgency ([9b7c800](https://github.com/teamrig/teamrig/commit/9b7c8003744705429a8a0180b8d845720be4ef8c))
+* **wake:** no wake or retry starts a turn while the host is full ([b60978b](https://github.com/teamrig/teamrig/commit/b60978bee8eca5b5dc6254e96f408ffae397e075))
+* **wake:** wakes held by a full host are told of after an hour, as steps are ([c524081](https://github.com/teamrig/teamrig/commit/c524081dfa22f4abdf86d5364a42e3cf677a9c0d))
+
+
+### Bug Fixes
+
+* **check:** OFF-HELPS offers no import of a repository another team of the tree lists ([#1864](https://github.com/teamrig/teamrig/issues/1864)) ([db2d1c9](https://github.com/teamrig/teamrig/commit/db2d1c9cf3695040c64bf73290f3e385e785cfd6))
+* **ci:** the typecheck runs in parts, so no tsc run nears Node's 2 GB heap (T8448) ([be36349](https://github.com/teamrig/teamrig/commit/be36349bad04c2cf4ac64b7b0f55f71380e64055))
+* **config:** host.cpuMaxPct is named a resource change, the owner's to set ([08e217d](https://github.com/teamrig/teamrig/commit/08e217d199e953b6e52e8ad3f58e8f47ba16e7dc))
+* **hire:** a hire its plan refuses waits for no reading of the host ([9e41068](https://github.com/teamrig/teamrig/commit/9e41068847cfe0c1da27e99279f202b3976b4572))
+* **hooks:** the needs-you hook runs again only when a tab's ask changes (T8104) ([4cbd351](https://github.com/teamrig/teamrig/commit/4cbd351bb6731d48732c2dfd39f258cb4831449a)), closes [#4017](https://github.com/teamrig/teamrig/issues/4017)
+* **install:** the AI CLI's own update is left alone where teamrig kit use pinned a version (T7650) ([30cd052](https://github.com/teamrig/teamrig/commit/30cd052ea2a10c578b6ea8aa0833b7654f181d0c))
+* **install:** the AI CLI's own update is left alone where the records of the version in use disagree (T8412) ([c158e20](https://github.com/teamrig/teamrig/commit/c158e201f8668d442a81a7c5dfb161e41705e848))
+* **install:** the AI CLI's own update is turned on only for a marketplace of teamrig's own repository (T7650) ([0eba772](https://github.com/teamrig/teamrig/commit/0eba772145c4f042c163aa69db5db1ff56a95c3a))
+* **queue:** a detached log says its process is every session's dispatcher, and names the withdraw (T7088) ([546ea8f](https://github.com/teamrig/teamrig/commit/546ea8f0a6f3ee8c80457acb973a246678cba31b))
+* **queue:** a last telling dated ahead of now keeps no one untold of a full host ([ace165f](https://github.com/teamrig/teamrig/commit/ace165f9321d3fc4a2478ee9aa830f194ed6f825))
+* **queue:** a step that waited meets the guards and install check again ([a8eb52b](https://github.com/teamrig/teamrig/commit/a8eb52b206d8549f24f21b4311f5af3837a58871))
+* **queue:** an older teamrig on the host holds no step behind a light one ([778b2a6](https://github.com/teamrig/teamrig/commit/778b2a6ac58133400a526c1d67773d537e6fda68))
+* **setup:** a team split off its parent keeps the host's CPU ceiling ([f44642a](https://github.com/teamrig/teamrig/commit/f44642afaf4e6084adc9144650d8b6b08d829356))
+* **ship:** a branch pruned mid-read no longer ends the leftover sweep (T7959) ([f082c3d](https://github.com/teamrig/teamrig/commit/f082c3dc26ea899044d6c755cf148b1c96cc793b))
+* **ship:** ship.ts pr takes an approved head that was only rebased (T8200) ([c25cc3b](https://github.com/teamrig/teamrig/commit/c25cc3bd580fb9c47976562cadc9740afaa0d860))
+* **wake:** a held wake that cannot be released stops no other wake of the pass ([034b48d](https://github.com/teamrig/teamrig/commit/034b48d2b440b4ac28eada16d248af7787d7ba39))
+
+
+### Performance Improvements
+
+* **events:** publish and announce each document as soon as it is ready (T7844) ([9a9aaee](https://github.com/teamrig/teamrig/commit/9a9aaee793105937790e669f83bd8cddf138df95)), closes [#3907](https://github.com/teamrig/teamrig/issues/3907)
+* **open:** a full CPU refuses a tab before the host's processes are listed ([2b5e1a6](https://github.com/teamrig/teamrig/commit/2b5e1a66aea90ee015af6b1a28b0c0e582f99638))
+
 ## [0.619.0](https://github.com/teamrig/teamrig/compare/teamrig-v0.618.0...teamrig-v0.619.0) (2027-01-01)
 
 

@@ -101,6 +101,8 @@ export interface ScratchProcessPorts {
   readonly end: (pid: number) => Promise<EndOutcome>;
   readonly sleep: (ms: number) => Promise<void>;
   readonly now: () => number;
+  /** Hears once, at the first listing that finds any, how many processes the wait is for. */
+  readonly found: (count: number) => void;
 }
 
 /** The wait's lines for the run's log, and what went wrong. */
@@ -154,6 +156,9 @@ export async function awaitScratchProcesses(
     }
     const left = processesUnder(listed, home, platform);
     const waited = ports.now() - started;
+    if (most === 0 && left.length > 0) {
+      ports.found(left.length);
+    }
     most = Math.max(most, left.length);
     if (left.length === 0) {
       return { log: most === 0 ? [] : [`waited ${Math.round(waited / 1000)} s for ${most} hidden process(es) under the scratch home`], findings: [] };
@@ -227,16 +232,14 @@ function git(args: readonly string[]): RunRequest {
 const COPY_FOLDER = "require('node:fs').cpSync(process.argv[1], process.argv[2], { recursive: true })";
 
 /**
- * Turns the queue's CPU wait off in the scratch team's config file: a busy host would hold the queued step for
- * `delivery.queue.cpuWaitMinutes`, past the time limit the run gives each step (#3839). It writes the file itself, as
- * `config set` leaves the queue's keys to the owner.
+ * Turns the host's CPU ceiling off in the scratch team's config file: a busy host would hold the queued step past the
+ * time limit the run gives each step (#3839). It writes the file itself, as `config set` leaves the key to the owner.
  */
 const CPU_WAIT_OFF = [
   "const { readFileSync, writeFileSync } = require('node:fs')",
   'const path = process.argv[1]',
   "const config = JSON.parse(readFileSync(path, 'utf8'))",
-  'const queue = { ...config.delivery?.queue, busyIdleCpuPct: 0 }',
-  'writeFileSync(path, JSON.stringify({ ...config, delivery: { ...config.delivery, queue } }, null, 2))',
+  'writeFileSync(path, JSON.stringify({ ...config, host: { ...config.host, cpuMaxPct: 100 } }, null, 2))',
 ].join(';');
 
 /** Every step of the first run but the hooks, which hooks.json in the clone names. */

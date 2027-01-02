@@ -1,7 +1,9 @@
 import { join } from 'node:path';
-import { KIT_NAME } from '../../core/home.ts';
+import { KIT_NAME, resolveKitHome } from '../../core/home.ts';
 import { KIT_VERSION } from '../../core/version.ts';
+import { kitAutoUpdateChosen, kitAutoUpdateText, readKitAutoUpdate } from '../../kit/kit-auto-update.ts';
 import { KIT_MARKETPLACE } from '../../kit/kit-marketplace.ts';
+import { readKitCurrentState } from '../../kit/kit-versions.ts';
 import { findProgram, type HostProgram } from '../../open/host-program.ts';
 import { isUnsupported, type HostPlugin, type HostPorts, type PluginInstall } from '../../ports/host/index.ts';
 import { applyUpdate, runSteps, type StepDeps } from '../../update/runner.ts';
@@ -9,14 +11,16 @@ import { noPositionals, type ParsedArgs } from '../args.ts';
 import { kitPluginInstall, newerPublished, olderThanKit } from '../plugin-behind.ts';
 import { pluginRootOf } from '../plugin-root.ts';
 import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.ts';
+import { readUserSettings, settingsTargetFor, writeUserSettings } from '../user-settings.ts';
 import { hooksSetupLines } from './setup-hooks.ts';
 import { skillsSetupLines } from './setup-skills.ts';
 
 /**
  * `setup hosts [--yes]`: sets teamrig up in every AI CLI teamrig ships an adapter for and finds on this machine, so
  * one command serves a person whatever CLI they run. A host that loads plugins and names the steps that install one
- * (`HostPlugin.installSteps`) gets teamrig's plugin from its marketplace through its own program, and one already there
- * but older than the kit is updated the same way (T7975); a host that loads
+ * (`HostPlugin.installSteps`) gets teamrig's plugin from its marketplace through its own program, one already there but
+ * older than the kit is updated the same way (T7975), and the host is set to update that marketplace by itself where it
+ * can and nobody chose otherwise (`pluginAutoUpdate`); a host that loads
  * none gets teamrig's hooks and skills in the person's own files, as `setup hooks` and `setup skills` put them. A host
  * whose program is not on PATH is skipped and said so; one whose sessions teamrig is not told of has no program to
  * look for, so it gets its own files all the same, and is skipped only when it keeps none. Without --yes it
@@ -41,6 +45,11 @@ export async function hosts(args: ParsedArgs, runtime: CliRuntime): Promise<Exit
     const outcome = await hostSetup(runtime, shipped.name, ports, write, team);
     outcome.lines.forEach((line) => runtime.out.stdout(line));
     failed ||= outcome.failed;
+    if (!outcome.failed && (await hostPresence(runtime, ports)).kind === 'program') {
+      const updates = await pluginAutoUpdate(runtime, shipped.name, ports, write);
+      updates?.lines.forEach((line) => runtime.out.stdout(line));
+      failed ||= updates?.failed ?? false;
+    }
   }
   return failed ? EXIT.failed : EXIT.ok;
 }
@@ -182,6 +191,73 @@ async function pluginSetup(runtime: CliRuntime, name: string, ports: HostPorts, 
     return failedStep(name, outcome);
   }
   return { lines: [`INSTALLED ${name}: ${KIT_NAME} ${source}; a new session runs it`], failed: false };
+}
+
+/**
+ * Sets the host to update teamrig's marketplace by itself, so its plugin follows each release with nobody typing an
+ * update; undefined when the host updates no marketplace by itself or its plugin came from another one. A choice a
+ * person made is never changed: the host's own, on or off, nor kit auto-update turned off, which says they want no
+ * release installed unasked (a malformed record reads as off, as everywhere), nor a version `teamrig kit use` pinned,
+ * which says no newer release moves them (records that disagree on the version in use may hide such a pin, so they
+ * leave it alone too). A marketplace of the same name that comes from another repository is left alone too. The
+ * settings are read anew here, as the host's own install steps may have written them.
+ */
+export async function pluginAutoUpdate(runtime: CliRuntime, name: string, ports: HostPorts, write: boolean): Promise<HostOutcome | undefined> {
+  const { plugin, paths } = ports;
+  if (isUnsupported(plugin) || plugin.autoUpdatePlan === undefined || isUnsupported(paths)) {
+    return undefined;
+  }
+  const installs = (plugin.installs(await pluginFileText(runtime, ports, plugin.listFile)) ?? []).filter((each) => each.plugin === KIT_NAME);
+  const fresh = installs.length === 0;
+  if (fresh ? write : !installs.some((each) => each.marketplace === KIT_MARKETPLACE.name)) {
+    return undefined;
+  }
+  const what = `updating the ${KIT_MARKETPLACE.name} marketplace by itself`;
+  const kitHome = resolveKitHome(runtime.env, runtime.userHome);
+  const kitChoice = await readKitAutoUpdate(runtime.files, kitHome);
+  if (kitChoice.kind !== 'on' && (await kitAutoUpdateChosen(runtime.files, kitHome))) {
+    return said(`UNCHANGED ${name}: ${what} is left as it is, as kit auto-update is ${kitAutoUpdateText(kitChoice)}`);
+  }
+  const state = await readKitCurrentState(runtime.files, kitHome);
+  if (state.kind === 'disagree') {
+    return said(`UNCHANGED ${name}: ${what} is left as it is, as the records naming the version in use disagree or one is missing (teamrig kit use <version> names one)`);
+  }
+  if (state.kind === 'current' && state.current.pinned) {
+    return said(`UNCHANGED ${name}: ${what} is left as it is, as teamrig kit use pinned ${state.current.version} (teamrig kit use --latest clears the pin)`);
+  }
+  const target = settingsTargetFor(runtime, paths);
+  const preview = `PREVIEW nothing written (add --yes to write) ${name}: ${what} is turned on in ${target.settingsPath}`;
+  if (fresh) {
+    return said(`${preview} once the plugin is installed, unless you chose otherwise`);
+  }
+  try {
+    const settings = await readUserSettings(runtime, target.settingsPath);
+    const plan = plugin.autoUpdatePlan(settings.json, await pluginFileText(runtime, ports, plugin.marketplacesFile), KIT_MARKETPLACE.name, KIT_MARKETPLACE.repository);
+    if (plan === undefined) {
+      return undefined;
+    }
+    if (plan.kind === 'chosen') {
+      return said(`UNCHANGED ${name}: ${what} is already ${plan.on ? 'on' : 'off, as chosen before'}`);
+    }
+    if (plan.kind === 'other source') {
+      return said(`UNCHANGED ${name}: ${what} is left as it is, as that marketplace does not come from teamrig's own repository (${KIT_MARKETPLACE.repository})`);
+    }
+    if (!write) {
+      return said(preview);
+    }
+    const backup = await writeUserSettings(runtime, target, settings, plan.settings);
+    const kept = backup === undefined ? '' : `; the old settings file is at ${backup}`;
+    return said(`WROTE ${name}: ${what} is on in ${target.settingsPath}${kept}`);
+  } catch (error) {
+    if (error instanceof RefusedError) {
+      return { lines: [`FAILED ${name}: ${error.message}`], failed: true };
+    }
+    throw error;
+  }
+}
+
+function said(line: string): HostOutcome {
+  return { lines: [line], failed: false };
 }
 
 /** Puts teamrig's hooks and skills into the person's own files of a host that loads no plugin, as far as it keeps them. */

@@ -86,7 +86,7 @@ describe('teamrig withdraw', () => {
       stdout: [
         'WAITING heavy: build api, waiting since 2030-01-08 11:58 IST (pid 9001)',
         'WAITING heavy: specs, waiting since 2030-01-08 11:59 IST (pid 9001)',
-        'REFUSED name the steps to withdraw: --what <text in their purpose> or --all',
+        'REFUSED name the steps to withdraw: --what <text in their purpose, or a detached run id> or --all',
       ],
       stderr: [],
     });
@@ -101,7 +101,7 @@ describe('teamrig withdraw', () => {
     assert.deepEqual(
       [listed, none],
       [
-        { code: 0, stdout: ['NONE no step of bravo waits for the host lock or on the tasks it follows with "lint" in its purpose'], stderr: [] },
+        { code: 0, stdout: ['NONE no step of bravo waits for the host lock or on the tasks it follows with "lint" in its purpose or as its detached run'], stderr: [] },
         { code: 0, stdout: ['NONE no step of lead waits for the host lock or on the tasks it follows'], stderr: [] },
       ],
     );
@@ -126,7 +126,7 @@ describe('teamrig withdraw', () => {
           stdout: [
             'WAITING heavy: build api, waiting since 2030-01-08 09:58 UTC (pid 9001)',
             'WAITING merge app, on T12, T15, waiting since 2030-01-08 09:55 UTC (pid 9001)',
-            'REFUSED name the steps to withdraw: --what <text in their purpose> or --all',
+            'REFUSED name the steps to withdraw: --what <text in their purpose, or a detached run id> or --all',
           ],
           stderr: [],
         },
@@ -134,6 +134,26 @@ describe('teamrig withdraw', () => {
       ],
     );
     assert.deepEqual([await kit.files.list(AFTER), (await kit.files.list(QUEUE)).length], [['f2.json'], 1]);
+  });
+
+  it('lists a step by its detached run, and withdraws the one step of the run id given, in line or following tasks (T7088)', async () => {
+    const kit = new CliHarness(TEAM);
+    const asked = { kind: 'test', task: 'T5', priority: 1, class: 'Roadmap', classPct: 60, needMb: 0, heavy: true, exclusive: false } as const;
+    const inLine = waiterOf('2030-01-08T09:58:00.000Z', { request: { ...asked, run: '20300108-095800-1' } });
+    const twin = waiterOf('2030-01-08T09:59:00.000Z', { request: { ...asked, run: '20300108-095900-2' } });
+    const following: FollowWaiter = { id: 'f1', pid: OTHER, session: 'alpha', purpose: 'heavy: specs', arrivedAt: '2030-01-08T09:55:00.000Z', follows: ['T12'], run: '20300108-095500-3' };
+    await queued(kit, inLine, twin);
+    await kit.files.write(join(AFTER, 'f1.json'), JSON.stringify(following));
+    const listed = await kit.run(['withdraw', '--session', 'alpha'], { sessionProcesses: running() });
+    assert.deepEqual(listed.stdout.slice(0, 3), [
+      'WAITING heavy: build api, waiting since 2030-01-08 09:58 UTC (detached run 20300108-095800-1)',
+      'WAITING heavy: build api, waiting since 2030-01-08 09:59 UTC (detached run 20300108-095900-2)',
+      'WAITING heavy: specs, on T12, waiting since 2030-01-08 09:55 UTC (detached run 20300108-095500-3)',
+    ]);
+    const first = await kit.run(['withdraw', '--session', 'alpha', '--what', '20300108-095900-2'], { sessionProcesses: running() });
+    assert.deepEqual([first.stdout.length, await kit.files.list(QUEUE), await kit.files.list(AFTER)], [1, [nameOf(inLine)], ['f1.json']]);
+    const second = await kit.run(['withdraw', '--session', 'alpha', '--what', '20300108-095500-3'], { sessionProcesses: running() });
+    assert.deepEqual([second.stdout.length, await kit.files.list(QUEUE), await kit.files.list(AFTER)], [1, [nameOf(inLine)], []]);
   });
 
   it("takes the session this tab is bound to, and refuses another session's steps from it", async () => {
@@ -223,7 +243,7 @@ describe('teamrig withdraw', () => {
       }
     };
     await kit.run(['queue', '--session', 'alpha', '--what', 'specs', '--small', '--', 'npm', 'test'], { steps, sessionProcesses: running(), sleep });
-    assert.deepEqual(listed, ['WAITING small: specs, waiting since 2030-01-08 10:00 UTC (pid 4242)', 'REFUSED name the steps to withdraw: --what <text in their purpose> or --all']);
+    assert.deepEqual(listed, ['WAITING small: specs, waiting since 2030-01-08 10:00 UTC (pid 4242)', 'REFUSED name the steps to withdraw: --what <text in their purpose, or a detached run id> or --all']);
   });
 });
 

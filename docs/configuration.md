@@ -29,6 +29,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `skills` | [object](#skills) |  | The team's Claude Code skills: the shared area prefix, the limits teamrig check holds each skill to, and how a session lists the skills of other areas. |
 | `contextFiles` | [object](#contextfiles) |  | Character budgets for the text Claude Code puts in every call's context; teamrig doctor flags a file over its budget. |
 | `memory` | [object](#memory) |  | What teamrig memory audit flags in the host's memory folder. |
+| `host` | [object](#host) |  | What teamrig leaves free on the computer it runs on, whatever the team. |
 | `lock` | [object](#lock) |  | The file lock each write of the team's state files takes (the task list, the exec audit, the GitHub sync), so two writes never interleave. |
 | `pushGuard` | [object](#pushguard) |  | The push guard: what a git push to a protected branch does. |
 | `changes` | [object](#changes) |  | Where teamrig changes reads what changed in the project. |
@@ -64,7 +65,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `pickerGuard` | [object](#pickerguard) |  | Refuses Claude Code's question picker (AskUserQuestion) in every session and helper of the team, the lead's own thread included, in the owner's daily meeting too, where the lead asks each card in plain text: the picker stops the session until the person answers, and the owner may be away for hours, so none of its other tasks moves meanwhile. The refusal tells the session to decide it when it is its own, else to record it on its task (a waiting status with its decision card, --default included), which reaches the owner through the lead, and go on with its next task; only with no task left, to end its turn with the question and a `Decision needed:` line. A helper ends its report with the decision instead. Plan mode's ExitPlanMode stays allowed. It also refuses a session's Bash line that leads with `cd D &&` and runs git or leaves the session's folder, which Claude Code would hold on a permission prompt, quoting the line's git -C / env -C form to rerun (since 0.375.0). |
 | `guards` | [object](#guards) |  | How long the guards that check each tool call may take. The owner's keys: the config guard refuses a session changing any of them. |
 | `cliOnPath` | [object](#clionpath) |  | Puts the teamrig command on the user's PATH, so it runs in any terminal: at each session start, a session of the team writes the teamrig launchers in the bin folder of the teamrig home and adds that folder to the user's PATH when it lacks it (on Windows the user's Path in the registry, elsewhere a marked block in the shell's startup file). Only the default teamrig home, .teamrig in the user's home folder, goes on the PATH: a session in a home TEAMRIG\_HOME names elsewhere writes its launchers and leaves the PATH alone. Terminals opened before that keep their PATH. `teamrig doctor` names a teamrig home whose bin folder is not on the PATH. |
-| `autoUpdate` | [object](#autoupdate) |  | The team's word on teamrig kit auto-update, which each person turns on for themselves on their machine: the team only suggests a release channel. It never turns auto-update on. |
+| `autoUpdate` | [object](#autoupdate) |  | The team's word on teamrig kit auto-update, which each person sets for themselves on their machine (on for the stable channel until they choose): the team only suggests a release channel. It never turns auto-update on. |
 | `meeting` | [object](#meeting) |  | The owner's daily meeting with the lead, in the lead's tab. |
 | `turnLog` | [object](#turnlog) |  | Each session's prompts and replies, kept in state/turn-log/\<session>/\<UTC hour>.jsonl for the task pane, so a /clear or a compaction never takes away what the person was reading in the tab. Secret shapes are redacted. |
 | `ui` | [object](#ui) |  | The dedicated UI that teamrig ui starts: always the released UI this teamrig pins. path, which named a UI build of your own, is reported until deleted; work on the UI runs with npm run ui:dev in teamrig-pane. |
@@ -76,6 +77,7 @@ Team settings for the teamrig plugin. Only the roster (sessions, roles.lead) is 
 | `statusLine` | [object](#statusline) |  | What teamrig statusline shows beside the model and the plan's use of the week. |
 | `priorities` | [object](#priorities) |  | Goal-first ranking: the work classes a task is filed under (teamrig add and update --class), how its WSJF score is made (cost of delay over size), the WIP rule and the share of the week each class is planned to take. When classes, roadmapClass, maintenanceClass, defaultClass and allocation disagree, each problem is reported and all five take their defaults. |
 | `launch` | map from [session name](#shared-types) to [object](#launch) | `{}` | Each session's Claude Code model and effort, and the folder it works in, by id: teamrig open starts it with claude --model and --effort; a session running on another model is told the /model to type at its start, and one at another effort the /effort to type at its first stop. A model or effort left unset is the team's (open.model, open.effort); where the team sets none it is Claude Code's own choice, except for the lead, which starts on model opus at xhigh effort for each one left unset. |
+| `featureHints` | [object](#featurehints) |  | The OFF-HELPS lines teamrig check shows the lead: a feature that is off by default and would help the team now, with why and the command that turns it on. The lead hears of each one once. |
 | `refresh` | [object](#refresh) |  | Context refresh: when a session finishes a task (teamrig set \<id> --status done) with its context at or over contextTokens, or with everyTasks tasks finished since its context was last fresh and the context at everyTasksMinTokens or more, or after the lead ran teamrig refresh \<session>, it writes a handover; then the user types /clear, or teamrig starts it fresh on its own (autoRestart). A relative handoverDir is resolved against the team's folder; unset, it is \<team folder>/handover. |
 | `hiring` | [object](#hiring) |  | Hiring sessions with teamrig hire, each a worker the leader is sure the team needs: who decides. No cap counts hires: the host's room bounds who is at the office, and the leader decides who is hired. A hire is written into sessions, names and launch, and logged with its reason and review date; its part of the team's daily budget follows its share and queued work, like any session's. |
 | `burst` | [object](#burst) |  | Bursts with teamrig burst: a time-boxed scale-out onto helpers and hired sessions that spends more of the week, for a surplus the week would leave unused at the reset or for a deadline. A person always starts one by command; nothing starts one on its own. |
@@ -246,6 +248,14 @@ What teamrig memory audit flags in the host's memory folder.
 | --- | --- | --- | --- |
 | `auditDays` | integer (1 to 92) | `14` | The window, in days, the audit reads session transcripts over: a memory file no transcript read in it is stale. |
 | `procedureReads` | integer (1 to 1000) | `5` | Reads in the window at which a memory file holding ordered steps reads as a procedure, offered as a skill. |
+
+## `host`
+
+What teamrig leaves free on the computer it runs on, whatever the team.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `cpuMaxPct` | integer (50 to 100) | `95` | While more than this % of the host's CPU time is used, whatever program uses it, no queued step starts, small, heavy or light: each waits in its line, the most urgent first, until the host has room for it. No idle session is woken either: its wake is held, the most urgent first, and decided again once there is room. No new tab opens but the lead's and one a person opens, and no helper is launched. Starts on one reading count by the cores they are expected to use, so an idle host takes several at once and a nearly full one takes one at a time. A heavy step is also told, in TEAMRIG\_CPU\_WORKERS, to run at most this % of the host's cores in processes at once, at least 1. 100 turns this off. |
 
 ## `lock`
 
@@ -510,9 +520,7 @@ The host lock and the limits of one queued step.
 | `perSessionRunning` | integer (0 to 64) | `2` | In pipeline admission, a session with this many heavy steps running (the host lock or a heavy share of the host) waits for one to end, and later steps pass it; its small steps are not counted or held; 0 caps nothing. |
 | `maxHeavyParallel` | integer (1 to 64) | `2` | In pipeline admission, at most this many heavy queued steps share the host at once, each let in only while the memory gate has room for it beside the steps already sharing it; a merge and a deploy still take the whole host, waiting for every share to end. |
 | `maxSmallParallel` | integer (1 to 64) | `4` | In pipeline admission, small queued steps (teamrig queue --small) wait in a line of their own, never behind a heavy step, and at most this many share the host at once, each let in only while the memory gate has room for its need (smallReserveMb when none is learned or declared); a merge or a deploy holding the whole host still keeps them out. |
-| `heavyIdleCpuPct` | integer (0 to 100) | `25` | In pipeline admission, a heavy queued step joins another heavy one already sharing the host only while at least this % of the host's CPU time is idle (read over 2 seconds), as two test runs fanned out over every core slow each other until their time limits fire. A step let in while less than this is idle is also told how many processes to run at once (TEAMRIG\_CPU\_WORKERS) and gets up to 3 times its time limit; 0 reads no CPU, for busyIdleCpuPct too, and fits no step. |
-| `busyIdleCpuPct` | integer (0 to 100) | `10` | A small queued step, or a heavy one with no other heavy step beside it, waits while less than this % of the host's CPU time is idle (read over 2 seconds), whatever program keeps it busy, for cpuWaitMinutes at most; 0 turns this wait off. |
-| `cpuWaitMinutes` | integer (0 to 1440) | `5` | The longest the line waits on busyIdleCpuPct in all, counted from its first such wait; its steps then start on the busy host for 30 minutes without another. |
+| `heavyIdleCpuPct` | integer (0 to 100) | `25` | In pipeline admission, a heavy queued step joins another heavy one already sharing the host only while at least this % of the host's CPU time is idle (read over 2 seconds), as two test runs fanned out over every core slow each other until their time limits fire. A step let in while less than this is idle is also told how many processes to run at once (TEAMRIG\_CPU\_WORKERS) and gets up to 3 times its time limit; 0 lets it join whatever the CPU reads and fits no step. |
 | `allCoreKinds` | array (at most 8 items) of one of `"build"`, `"test"`, `"lint"`, `"push"`, `"merge"`, `"deploy"`, `"other"`, `"ship"` | `["test","push","merge","ship"]` | The kinds of queued step (teamrig queue --kind) whose runner starts a worker per core, such as a test suite or a push or merge running the local gate: in pipeline admission a heavy step of one of them waits while another shares the host, whatever the idle CPU, since each would get half the cores its per-test time limits assume; empty turns the check off. |
 | `waitOnAfter` | boolean | `true` | A merge or ship step waits, before it joins the line, until the tasks its own task is planned after (teamrig update --after) have landed: verifying, done, or merged since their status last changed. It holds no place in line, no memory and no ship slot meanwhile. teamrig queue --after names the tasks for any step and --after none follows none; false follows only those --after names. |
 | `afterAlertMinutes` | integer (1 to 10080) | `120` | A step waiting on the tasks it follows alerts the lead once after this many minutes, and waits on: it is never refused for time. |
@@ -975,11 +983,11 @@ Puts the teamrig command on the user's PATH, so it runs in any terminal: at each
 
 ## `autoUpdate`
 
-The team's word on teamrig kit auto-update, which each person turns on for themselves on their machine: the team only suggests a release channel. It never turns auto-update on.
+The team's word on teamrig kit auto-update, which each person sets for themselves on their machine (on for the stable channel until they choose): the team only suggests a release channel. It never turns auto-update on.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `suggestedChannel` | one of `"stable"`, `"preview"` |  | The release channel to suggest: a session start of a member who has not turned teamrig kit auto-update on shows once, per team and channel, the line that turns it on for this channel. Unset, no hint is shown. |
+| `suggestedChannel` | one of `"stable"`, `"preview"` |  | The release channel to suggest: a session start of a member who turned teamrig kit auto-update off shows once, per team and channel, the line that turns it on for this channel. Unset, no hint is shown. |
 
 ## `meeting`
 
@@ -1239,6 +1247,14 @@ Each session's Claude Code model and effort, and the folder it works in, by id: 
 | `effort` | one of `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"` |  | The effort level; a model that lacks it runs at the highest level it has below it. An /effort the user types in the session's tab is written here. |
 | `project` | string |  | The session's project folder, an absolute path, one from \~/ (the user's home folder), or the name of a repository in delivery.repos (read as its mainCheckout): teamrig open starts it there, and close and hire look for its Claude Code sessions there. Unset, team.project, else the folder holding the team's .teamrig.json pointer; doctor flags a folder that does not exist. |
 | `terminal` | one of `"auto"`, `"tmux"`, `"windows-terminal"`, `"macos-terminal"`, `"iterm2"`, `"gnome-terminal"`, `"konsole"`, `"x-terminal-emulator"`, `"headless"`, `"print"` |  | The terminal the session opens and reopens in (teamrig open, a refresh restart, the idle pass's reopen, a meeting's, a restore after a reboot), such as headless for a session no one watches; the values are open.terminal's. Unset, open.terminal; teamrig open --terminal wins over it. |
+
+## `featureHints`
+
+The OFF-HELPS lines teamrig check shows the lead: a feature that is off by default and would help the team now, with why and the command that turns it on. The lead hears of each one once.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `dismiss` | array (at most 64 items) of string (matching `^[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+$`) | `[]` | The config keys whose OFF-HELPS line is dismissed for good, such as github.statusPush. |
 
 ## `refresh`
 

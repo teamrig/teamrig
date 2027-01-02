@@ -190,7 +190,7 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       release older than current (only kit use goes down) and changes no hooks file; without --yes it shows the
       release and writes nothing; only the person writes it
   kit auto-update [on [--channel stable|preview] | off] [--yes]   whether a session start installs the
-      channel's newest release by itself (default off; on takes stable unless --channel names preview), held
+      channel's newest release by itself (on for stable until you choose; on takes stable unless --channel names preview), held
       to the same tag and attestation checks as kit update, never moving current down nor past a kit use pin;
       bare, it says the choice; without --yes it shows the change and writes nothing; only the person writes it
   kit auto-install   started hidden by a session start while kit auto-update is on, at most every 6 hours: installs
@@ -649,7 +649,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       [--publish]   the public interface's
       events side, for a program that starts it and reads its stdout: one JSON line a frame, first
       hello with every followed document's revision, then a changed frame naming the documents whose
-      revision moved, at most one a second. A frame holds documents and revisions only: read --unless
+      revision moved, at most one a second (with --publish, one for each document as its file is
+      written). A frame holds documents and revisions only: read --unless
       serves what changed. --documents: the documents to follow (every one unless given, history
       only with --task); the other flags are read's, and so are its refusals, on stderr before the
       first frame. It ends with exit 0 once the
@@ -913,12 +914,13 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       out, was started by a push, pull_request, merge_group or schedule, and ran fewer than 3 times;
       the id is the number after /runs/ in the run's address; changes no code, setting or secret, so
       it needs no task or approval
-  issue links [--repo <owner/name>] [--yes]   puts the task tree on the issues of github.repos: each
+  issue links [--repo <owner/name>] [--task <id>] [--yes]   puts the task tree on the issues of github.repos: each
       task planned after or waiting on another, both mirrored in one repository, is marked blocked by
       it on GitHub, and a part of one feature (--level feature) becomes its sub-issue; a sub-issue
       under a task that is not a feature and only planned after it comes off; without --yes it reads
       the links GitHub has and shows what it would change, writing nothing; never removes or moves a
-      link a person set; skips and names a link GitHub refuses as a loop of links and adds the rest;
+      link a person set; --task limits it to the links of that task and the parts under it (a feature's
+      parts, and theirs); skips and names a link GitHub refuses as a loop of links and adds the rest;
       any other failure stops a repository, and a rerun adds only what is still missing
   github advisory collaborators --add <login> | --remove <login> [--advisory <id>] [--repo <owner/name>]
       [--task <id>] [--yes]   gives a person a seat on the private security advisories of
@@ -931,6 +933,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       its text, severity and credits kept; without --yes it finds it and shows what it would do,
       writing nothing; a draft is left as it is; --yes needs --task, a task of yours your leader
       approved with a note naming the advisory id; the token needs Repository security advisories
+  github discussion create <owner/name> --category <name> --title <text> --body-file <path>
+      opens one discussion on one of the team's repositories, adding no task: the category is one the
+      repository has, by its name in any case, and the title and body pass the checks of a reply;
+      the token needs Discussions (read and write)
   budget [<id|name>] [--loops|--burn|--misses] [--day <YYYY-MM-DD>] [--all]
       each session's use today, measured from the Claude Code transcripts, against the week's pace,
       the team's spend by class against priorities.allocation, and the use outside the team by folder;
@@ -1053,15 +1059,18 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       script that is not sh is left to you, named), turns off the tab title of its own where one writes it, and on Windows sets up the logon check and shortcut as restore install
       does; last it asks what a person chooses or holds: kit auto-update, a key per owner of the team's
       repositories and the owner key, each saved by the system's own prompt, one chosen before left
-      as it is; without --yes it shows each step and writes nothing, then in your own terminal asks one yes
-      and goes on; with --yes it asks nothing, turns kit auto-update on and names the rest as PENDING; a
+      as it is; then each AI CLI that can is set to update teamrig's marketplace by itself, as setup hosts
+      sets it; without --yes it shows each step and writes nothing, then in your own terminal asks one yes
+      and goes on; with --yes it asks nothing, leaves kit auto-update on stable by default and names the rest as PENDING; a
       failed step is named, a writing run stops there and names each later step SKIPPED, the run exits 1 and its last line is its PASS or FAILED verdict; only the
       person writes it, never an agent's tool call; --ask shows and asks the same yes but writes nothing
       and exits 10 on a typed yes (npx teamrig install runs it)
   setup hosts [--yes]   sets teamrig up in every AI CLI it ships an adapter for and finds on PATH: one that
       installs plugins gets teamrig's plugin through its own program (one older than the kit is updated, one
-      as new is left as it is), one that loads none gets setup hooks and setup skills; a CLI not on PATH is skipped; without
-      --yes it shows what it would run and write; a CLI whose setup fails is named and the run exits 1
+      as new is left as it is) and, where it can, is set to update teamrig's marketplace by itself, unless you chose
+      otherwise there, turned kit auto-update off or pinned a version with kit use, or that marketplace is not
+      from teamrig's own repository; one that loads none gets setup hooks and setup skills;
+      a CLI not on PATH is skipped; without --yes it shows what it would run and write; a CLI whose setup fails is named and the run exits 1
   setup scan [--project <dir>] [--days <n>] [--max-mb <n>]   what the Claude Code setup costs every turn
       in the project (default: the team's, else the working folder) and what to slim: each file and the
       skill and agent type listings a session loads, with chars and tokens; files over 6,000 chars, skill
@@ -1187,10 +1196,10 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
       under pipeline at most delivery.queue.maxSmallParallel at once, and is killed after
       delivery.queue.smallMaxRunMinutes (--max-minutes up to it). A step without --small shares the host as a heavy step under
       delivery.queue.admission pipeline (the default), at most delivery.queue.maxHeavyParallel at once,
-      joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle, and one of delivery.queue.allCoreKinds never another such step; any other step waits, at most
-      delivery.queue.cpuWaitMinutes for the whole line, while less than delivery.queue.busyIdleCpuPct of the CPU is idle; a step let in while less than heavyIdleCpuPct is idle gets $TEAMRIG_CPU_WORKERS (how many processes to run at once) and up to 3 times its time limit; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small) or a push one (its pre-push gate; not with --small), it takes the whole host and waits for every
+      joining another only while delivery.queue.heavyIdleCpuPct of the host's CPU is idle, and one of delivery.queue.allCoreKinds never another such step; no step starts while more than
+      host.cpuMaxPct of the host's CPU is used, whatever uses it, a --light one neither; a step let in while less than heavyIdleCpuPct is idle gets $TEAMRIG_CPU_WORKERS (how many processes to run at once) and up to 3 times its time limit; a heavy step on an idler host gets it too, at most host.cpuMaxPct of the cores, with its usual time limit; under serial, with --exclusive (a step that must run alone; never with --small), or as a --kind merge, ship or deploy step (never with --small) or a push one (its pre-push gate; not with --small), it takes the whole host and waits for every
       step sharing it to end, and a step waiting behind it is told which. --light (a merge that mostly waits on remote
-      checks): starts at once holding nothing, as if stepped away; its command runs teamrig step-back before local work,
+      checks): starts holding nothing, as if stepped away, once the host's CPU has room; its command runs teamrig step-back before local work,
       which takes the whole host in its turn, and step-away after (never with --small, --exclusive or --pre-push). --pre-push (a git pre-push hook's checks): on a clean tree
       it reuses their pass of the last 24 hours (DONE at once, even from the cutoff on) and records one
       when they pass; when they waited over a minute for the lock it declines the push (REFUSED), whose
@@ -1214,7 +1223,8 @@ teamrig <command> ...   (the caller: --session <id|name>, else $TEAMRIG_SESSION;
   withdraw (--what <text> | --all) [--session <id|name>]   takes this session's steps waiting for the
       host lock (queue, merge, deploy) out of its line, and those still waiting on the tasks they
       follow (queue --after) out of that wait, so a re-ordered or abandoned step leaves it:
-      --what picks those whose purpose holds the text. Each stops at its next look and runs nothing;
+      --what picks those whose purpose holds the text, or the one step in the detached run of that id.
+      Each stops at its next look and runs nothing;
       RUNNING when it took its turn first, LEFT when it left the line first, KEPT when an older
       teamrig queued it (its step runs anyway). With neither flag: lists them, REFUSED. No --session:
       $TEAMRIG_SESSION, else the session this AI CLI tab is bound to; REFUSED for another

@@ -139,10 +139,14 @@ function cloneSourceOf(source) {
     }
     return { fields: source, argument, ref: ref === '' ? undefined : ref };
 }
-function knownCloneOf(marketplacesText, name) {
+/** The marketplace list's whole entry for `name`; undefined when it is not listed or of another shape. */
+function knownEntryOf(marketplacesText, name) {
     const known = parsed(marketplacesText);
     const entry = isFields(known) ? known[name] : undefined;
-    return isFields(entry) ? cloneSourceOf(entry['source']) : undefined;
+    return isFields(entry) ? entry : undefined;
+}
+function knownCloneOf(marketplacesText, name) {
+    return cloneSourceOf(knownEntryOf(marketplacesText, name)?.['source']);
 }
 function marketplaceRef(marketplacesText, name) {
     const clone = knownCloneOf(marketplacesText, name);
@@ -186,6 +190,38 @@ function channelPlan(settings, marketplacesText, plugin, marketplace, ref) {
         : [];
     return { ok: true, value: { settings: settingsFollowing(settings, marketplace, ref), before: clone.ref, after: ref, steps } };
 }
+/** A clone URL of a repository on github.com itself, over https or ssh; its `owner/name` is the first group. */
+const GITHUB_CLONE_URL = /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([^/]+\/[^/]+?)(?:\.git)?\/?$/iu;
+/** Whether a marketplace's `source` record is `repository` on GitHub, by its name or its clone URL, at any ref. */
+function isRepository(source, repository) {
+    const clone = cloneSourceOf(source);
+    const named = clone?.fields['source'] === 'git' ? GITHUB_CLONE_URL.exec(clone.argument)?.[1] : clone?.argument;
+    return named?.toLowerCase() === repository.toLowerCase();
+}
+/**
+ * Claude Code updates a marketplace's plugins as it starts when `autoUpdate` says so on the settings'
+ * `extraKnownMarketplaces` entry, then on the marketplace list's entry (where `/plugin` writes a person's toggle), and
+ * leaves a marketplace that is not Anthropic's own off by default. No command sets it, and Claude Code rewrites its
+ * list, so teamrig's default goes into the settings, whose entry needs the marketplace's `source`. A source the settings
+ * name themselves is held to `repository` as the list's is.
+ */
+function autoUpdatePlan(settings, marketplacesText, marketplace, repository) {
+    const known = knownEntryOf(marketplacesText, marketplace);
+    const { extraKnownMarketplaces: extra = {} } = settings;
+    const { [marketplace]: entry = {} } = isFields(extra) ? extra : {};
+    if (known === undefined || !isFields(extra) || !isFields(entry)) {
+        return undefined;
+    }
+    const { autoUpdate: chosen = known['autoUpdate'], source = known['source'] } = entry;
+    if (chosen !== undefined) {
+        return typeof chosen === 'boolean' ? { kind: 'chosen', on: chosen } : undefined;
+    }
+    if (!isRepository(known['source'], repository) || !isRepository(source, repository)) {
+        return { kind: 'other source' };
+    }
+    const next = { ...entry, source, autoUpdate: true };
+    return { kind: 'write', settings: { ...settings, extraKnownMarketplaces: { ...extra, [marketplace]: next } } };
+}
 export const hostPlugin = {
     listFile: LIST_FILE,
     marketplacesFile: MARKETPLACES_FILE,
@@ -199,4 +235,5 @@ export const hostPlugin = {
     uninstallSteps,
     marketplaceRef,
     channelPlan,
+    autoUpdatePlan,
 };

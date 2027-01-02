@@ -958,8 +958,12 @@ ROLE-MISSING: the team holds no security reviewer [roles.securityReviewer] or de
 its own or one on a team above it, so no session reviews privileged commands and hand steps or owns the delivery
 flow; it names `teamrig hire <id> --role security|delivery --yes` with an id not on the team (with `--approved-by "<who>"`
 under `hiring.policy` owner, and no hire under off), and the parent's holder
-when there is one (no command names it on the team yet), and ROLE-UNREACHABLE: the team leaves a role to a session on a team that
-is not above it, or one that does not hold that role on its own team; each is raised once a role while it stands.
+when there is one (no command names it on the team yet), ROLE-UNREACHABLE: the team leaves a role to a session on a team that
+is not above it, or one that does not hold that role on its own team; each is raised once a role while it stands,
+and OFF-HELPS: a feature off by default would help the team now, read from its own config and tasks (the
+issue import while 3 or more active tasks hold issues of one repository no team of the tree imports; the status push while 3 or more hold issues
+of the imported ones); the row says why and names the command that turns it on, and a key listed in
+[featureHints.dismiss] is never raised.
 Each row names the check it came from; the
 lead fixes it, hands it on (`teamrig add --owner <session>`) or settles the check. The lead's `start` shows them
 too, and any session's `start` posts the lead one inbox line per warning it was not told of yet, at most 5 per
@@ -2340,7 +2344,7 @@ UNLABELED acme/web#12: "needs triage"
 ### teamrig issue similar
 
 Lists the issues the task list mirrors that may be duplicates of the one named as `owner/name#number`, best first,
-with no model and no GitHub call. It scores TF-IDF over each issue's title (counted twice) and the first 1,000
+with no model and no tracker call. It scores TF-IDF over each issue's title (counted twice) and the first 1,000
 characters of its body, and keeps at most 3 whose cosine is at or above `github.similarThreshold` (0.35 by
 default), among the issues still open in the task list or closed within `github.closedDays` days. It reads the task
 list only, so the issue must be in it: REFUSED (exit 2) until `teamrig issue sync` adds it. The first line names the
@@ -2546,7 +2550,7 @@ when refused, else 0.
 Flags:
 
 - `--session <id|name>`: the caller, a session of the team.
-- `--add <login,...>`: the logins to assign, each one GitHub may assign to the item.
+- `--add <login,...>`: the logins to assign, each one the tracker may assign to the item.
 - `--remove <login,...>`: the logins to take off.
 
 Example:
@@ -2566,7 +2570,7 @@ ASSIGNED acme/web#12: octocat
 
 Run in a clone of the pull request's repository, it fetches the pull request's head (a fork's too) and the newest
 base from `origin`, then prints each file the two conflict on, without a merge: no local branch, file or index of the
-clone changes, and nothing is written to GitHub. Use it to tell an outside author which files to rebase, in a
+clone changes, and nothing is written to the tracker. Use it to tell an outside author which files to rebase, in a
 comment through `teamrig issue reply`, or to see what to redo before rebasing a team pull request onto the newest
 base and pushing it back to the same branch with a lease. A folder whose `origin` is another repository, or not on
 GitHub, fails before any fetch. Exit 1 when it failed, 2 when refused, else 0, for a clean merge too.
@@ -2725,8 +2729,8 @@ both mirrored in one repository (their `ref`s are `gh:owner/name#n`), becomes bl
 exactly one feature (a task with `--level feature`, whose parts are the tasks it is planned after) becomes its
 sub-issue too. Planning a task that is not a feature after another is ordering only, never a sub-issue: a sub-issue
 an older teamrig hung under such a task is taken off first (a `TAKE-OFF` line), the one link it removes. Without
-`--yes` it reads the links GitHub has and shows what it would change, writing nothing. A link a person set, or a part
-under another parent, stays as it is, and an edge to another repository is left for a person (the `LEFT` line counts them). A link
+`--yes` it reads the links the tracker has and shows what it would change, writing nothing. A link a person set, or a
+part under another parent, stays as it is, and an edge to another repository is left for a person (the `LEFT` line counts them). A link
 GitHub refuses on its own, because it would close a loop of links (the issues are already linked the other way round,
 directly or through others), is printed `SKIPPED` and the rest are added; a `SKIPPED <repo>` line counts them. Any
 other failed link stops the repository; a rerun reads again and adds only what is still missing. The task list
@@ -2735,6 +2739,10 @@ is only read. Exit 1 when a repository could not be read or a link not added, 2 
 Flags:
 
 - `--repo <owner/name>`: only that repository, one of the team's listed repositories.
+- `--task <id>`: only the links of that task and the parts under it: a feature's parts, and theirs when a part is a
+  feature too. A task one of them is only planned after or waits on still blocks it, but its own links are not planned.
+  A part under another parent, or of a feature outside the tree too, gets only its blocker. The `TREE` line counts the
+  tasks; refused for a task the register does not have.
 - `--yes`: add the links shown.
 
 Example:
@@ -2816,6 +2824,35 @@ Output:
 ```text
 ACCEPT acme/web GHSA-abcd-efgh-ijkl (triage to draft): Path traversal in the export route
 WROTE GHSA-abcd-efgh-ijkl accepted as a draft
+```
+
+### teamrig github discussion create
+
+Opens one discussion on one of the team's repositories, named `owner/name`, with the team's saved token; it adds no
+task. The category is one the repository has, given by its name in any case: a name it lacks is refused with the ones
+it has, and so is a repository with its discussions turned off. The title and body pass the checks of `teamrig issue
+reply`: a title of one line of 1 to 256 characters, a body that is not empty, and in neither a secret shape, private
+data, a task id or a word of the team's. REFUSED (exit 2) on any of these or a repository not in the team's, with
+nothing opened. Exit 1 when the open failed, else 0.
+
+Flags:
+
+- `--session <id|name>`: the caller, a session of the team.
+- `--category <name>`: the category it opens in; required.
+- `--title <text>`: the discussion's title; required.
+- `--body-file <path>`: the file holding its body, read as `teamrig issue reply` reads it; required.
+
+Example:
+
+```sh
+teamrig github discussion create acme/web --category Ideas --title "Which export formats do you need?" --body-file post.md
+```
+
+Output:
+
+```text
+ACCESS acme: writes with the token saved as teamrig-gh-acme
+OPENED https://github.com/acme/web/discussions/12: Which export formats do you need?
 ```
 
 ### teamrig follow
@@ -4444,9 +4481,12 @@ and writes each one, team-wide, to the team's `state/documents/<document>.json`,
 - `inbox`: each session with its inbox's `revision`. Only the revision is published: read your inbox with `teamrig
   read inbox --json` once yours moved.
 
-A document is built again only once its revision moved or the clock passed its `validUntil`, at most once every 5
-seconds (`plan`, the costliest, once a minute). The index is written again at least every 30 seconds while nothing changes: an index older than 75 seconds
-means the publisher is gone, so read for yourself until a new one runs.
+A document is built again only once its revision moved or the clock passed its `validUntil`, and only after a rest since
+its last build: 1 second (`plan`, the costliest, a minute), or three times what that build took when that is longer.
+Each document is written, then named in the index, then told in a `changed` frame of its own, before the next one is
+built, `plan` last: once you read the frame, the file holds the revision it names. The index is written again at least
+every 30 seconds while nothing changes: an index older than 75 seconds means the publisher is gone, so read for yourself
+until a new one runs.
 
 One publisher serves a team: it holds `state/publisher.lock` while it runs, and a second one ends at once with exit
 0 and `ENDED another events --publish serves team <id>; read what it publishes`. A lock whose process is gone, or
@@ -6119,6 +6159,13 @@ sessions run or still load, whatever the host holds: `open`, `hire --yes` (the h
 `restore` and the idle pass's reopen all refuse any session but the lead with `the team has 6 tabs open, at its cap of
 6 (open.headroom.maxTabs)`. The key is the person's: it sits under the owner-gated `open.headroom` block.
 
+While more than `host.cpuMaxPct` (95) of the host's CPU is used, whatever program uses it, there is no room for one more
+tab either: `no room on the host to open app-web (session web): host CPU 98% busy; nothing new starts over 95%
+(host.cpuMaxPct). Try again once it has room: teamrig pipeline shows what runs`. A restore waits for it and the idle pass
+tries again at its next run. The lead's tab opens all the same, and so does one a person opens in their own terminal,
+with a `WARN` line. Each tab let in counts as one core until a later reading shows its real load. A context refresh that
+has to open a new tab waits too, before it ends the old one.
+
 A tab that opens, the lead's too, holds the MB it was counted at for `open.headroom.loadMinutes` (5) while Claude Code
 loads, since the host's free memory shows a new tab only once it is up: every team's next `teamrig open`,
 `hire --yes` and queued step count it as taken till then, and [teamrig pipeline](#teamrig-pipeline) names it. A tab
@@ -7079,14 +7126,16 @@ release's name or naming more than one subject, more than one that verifies, and
 ### teamrig kit auto-update
 
 Says, or sets, whether a session start installs teamrig's newest release of a channel by itself, so nobody has to
-type `teamrig kit update` after each release. It is off until you turn it on, and it holds for you on this machine
-(the choice lives in the kit home), for every team and every AI CLI. When on, a session start checks the channel now
+type `teamrig kit update` after each release. Until you choose, it is on for the stable channel, so a new install never
+sits on an old or broken release unaware; `off --yes` turns it off, and your choice holds for you on this machine
+(it lives in the kit home), for every team and every AI CLI. When on, a session start checks the channel now
 and then and installs a newer release exactly as `teamrig kit update` does, the tag's commit and the release
 workflow's attestation checked first; any failed check installs nothing and says so. It never moves current to an
 older release, and a version pinned with `teamrig kit use <version>` stays in use. The release takes effect at a
 later session start, never in one already running, and that start says what it installed and how to go back.
-A team may suggest a channel [autoUpdate.suggestedChannel]: while yours is not on, a session start of that team
-shows once the line that turns it on for that channel; the suggestion never turns it on. Bare, it prints the choice; `on` and `off` without `--yes` show the change and write nothing. It lets a session
+A team may suggest a channel [autoUpdate.suggestedChannel]: once you turned it off, a session start of that team
+shows once the line that turns it on for that channel; the suggestion never turns it on. Bare, it prints the choice,
+or `on, the stable channel by default` while you never chose; `on` and `off` without `--yes` show the change and write nothing. It lets a session
 start move the code every host's guards run, so only the person writes it: `--yes` is refused where an agent runs it.
 
 Flags:
@@ -7104,7 +7153,7 @@ teamrig kit auto-update on --channel preview --yes
 Output:
 
 ```text
-WROTE auto-update on, the preview channel (was off, never chosen)
+WROTE auto-update on, the preview channel (was on, the stable channel by default)
 ```
 
 ### teamrig kit auto-install
@@ -7585,7 +7634,9 @@ or `/teamrig`), the terminal half shows beside the session instead: in tmux, a s
 in focus, not the session's, a new tab of its most recent window, the focus left where it was (`OPENED the UI in a
 new tab of this windows-terminal window`); in another terminal, which has neither to ask for, it opens a window and
 says why in a `NOTE` line. When nothing opens beside the session or in a window there, it is refused (`REFUSED the UI has nowhere to show`, exit 2) and runs no UI in place,
-since one there could never take a key; in `both` whose window opened, the window alone shows it. An `OPENED`
+since one there could never take a key; in `both` whose window opened, the window alone shows it. While more than
+`host.cpuMaxPct` (95) of the host's CPU is used, an agent's run opens no window, split or tab and is refused with the
+reading; a person's goes on with a `WARN` line. An `OPENED`
 line comes only once the UI in that window or split has started (it marks `ui/started.json` under the kit home): a
 terminal can take the window and run nothing in it, so with no UI started there within 20 s the run prints `FAILED
 <where> opened, but no UI started in it within 20 s; run teamrig ui --mode terminal in a terminal to see why` and
@@ -8378,7 +8429,7 @@ WROTE /home/me/<host home>/skills/teamrig: inserted 15, unchanged 0, changed 0, 
 
 ### teamrig install
 
-Sets teamrig up on this machine in one run, in eleven steps, each under its own `STEP` line: the prerequisites
+Sets teamrig up on this machine in one run, step by step, each under its own `STEP` line: the prerequisites
 (Node.js, git, each AI CLI's version), each problem a `FAILED` line naming its fix;
 the kit, as `teamrig kit install` does (the release `--tag` and `--commit` name copied into the kit home, its launcher
 written and `teamrig` put on your PATH), or `UNCHANGED` when the kit home already runs this version; then every AI CLI
@@ -8424,9 +8475,16 @@ prompt, so the key never passes teamrig); and the owner key, where the team has 
 owner proof adapter can make one, as `teamrig owner enrol --yes` does. A `NOTE` first says what that key is for. It is
 optional: a key your system cannot make, or a prompt you decline or that fails, is a `PENDING` line with the reason,
 the fix where one is known and how to skip it, and the install goes on. Outside a team one `NOTE` names the key and
-owner commands for later. An input chosen before is `UNCHANGED` and never asked again; one you skip or leave
-unanswered is a `PENDING` line naming the command that does it. With `--yes` nobody is asked: kit auto-update is
-turned on (`stable`) and the keys are `PENDING`. `STEP self-check` then reads back what a writing run set up, so a
+owner commands for later. An input chosen before is `UNCHANGED` and never asked again; kit auto-update skipped or
+left unanswered stays on `stable` by default, writing nothing, its line naming `teamrig kit auto-update off --yes`, and
+any other input skipped or left unanswered is a `PENDING` line naming the command that does it. With `--yes` nobody is
+asked: kit auto-update stays on `stable` by default and the keys are `PENDING`. `STEP plugin updates` then sets each
+AI CLI that can update a plugin's marketplace by itself to do so for teamrig's, as `teamrig setup hosts` does, so its
+plugin follows each release with nobody typing an update; an auto-update you set there yourself, on or off, is left as
+it is, and so is one where you turned kit auto-update off, just now or before, where `teamrig kit use` pinned a
+version, where the kit home's records of the version in use disagree, or where that marketplace does not come from
+teamrig's own repository. An AI CLI that updates no marketplace by
+itself says `n/a`: kit auto-update moves its kit. `STEP self-check` then reads back what a writing run set up, so a
 step that went wrong unseen fails the install rather than leaving an AI CLI that runs without teamrig: the kit home runs
 a current, intact version with its launcher, your PATH as a new terminal gets it holds the kit's `bin` folder, and each
 AI CLI on this machine has teamrig as `teamrig setup hosts` set it up (its plugin list holds teamrig's plugin, not one
@@ -8495,8 +8553,10 @@ STEP tab title
 STEP restore
   n/a this machine: teamrig can set up the logon check on Windows only so far, not on linux; after a crash or reboot, run teamrig restore run
 STEP inputs
-  ASK kit auto-update: whether a session start installs each new verified release itself, on (the stable channel) by default
+  ASK kit auto-update: whether a session start installs each new verified release itself, on, the stable channel by default
   NOTE no team here: a team's repository keys and owner key are asked by teamrig key add <owner> and teamrig owner enrol in its project
+STEP plugin updates
+  n/a <name>: it has no teamrig marketplace it could update by itself
 STEP self-check
   PREVIEW the self-check reads back what the install wrote: the kit home, your PATH and teamrig in each AI CLI
 STEP hand-off
@@ -8517,8 +8577,14 @@ already installed at the kit's version or a newer one it prints `UNCHANGED` and 
 runs nothing. A plugin older than the kit is updated through that program (`UPDATED` with both versions), as kit
 auto-update moves only the kit; one still old after it is `FAILED` when its marketplace publishes a newer one, and
 `UNCHANGED` with a `NOTE` when it publishes none, as a release channel behind the kit does. An install that serves a
-single project is left as it is. A CLI that loads no
-plugin gets `setup hooks` and `setup skills` for it, their lines indented under a `SETUP` line, so their refusals and
+single project is left as it is. A CLI that can update a
+plugin's marketplace by itself is then set to do so for teamrig's, in your own settings file of that CLI (the old file
+kept first): `WROTE` names the file; `UNCHANGED` says it is on already, that you turned it off there, that you turned
+kit auto-update off, that `teamrig kit use` pinned a version, that the kit home's records of the version in use
+disagree (`teamrig kit use <version>` names one), or that the marketplace does not come from teamrig's own
+repository, each of which is left as it is. Once on, it is that CLI's own setting: turning kit auto-update off or
+pinning a version later does not turn it off, the CLI's own switch does. A CLI that loads no plugin gets `setup hooks`
+and `setup skills` for it, their lines indented under a `SETUP` line, so their refusals and
 notes hold here too, and the run must come from the installed plugin. A CLI not on PATH prints `SKIPPED` with why;
 one whose sessions teamrig is not told of names no program to look for, so it gets its hooks and skills in your own
 files all the same, and prints `SKIPPED` only when it keeps neither. A CLI whose step fails prints `FAILED` with the step and what it said; the
@@ -9185,17 +9251,27 @@ idle it waits (`host CPU 10% idle, 25% needed (delivery.queue.heavyIdleCpuPct) b
 with `host CPU still busy: ...`). A heavy step of one of `delivery.queue.allCoreKinds` (`test`, `push`, `merge`,
 `ship`: a runner that starts a worker per core) waits while another such step shares the host, whatever the idle CPU,
 since a suite still starting its workers reads idle (`every core taken (delivery.queue.allCoreKinds) by ...`, refused
-with `every core still taken by ...`); `[]` turns that off. A small step, or a heavy one with no other heavy step beside it, waits while less than
-`delivery.queue.busyIdleCpuPct` (10) of the CPU is idle, whatever program keeps it busy (`host CPU 4% idle, 10% needed
-(delivery.queue.busyIdleCpuPct)`), for `delivery.queue.cpuWaitMinutes` (5) at most, one wait for the whole line from
-its first; then steps start anyway, with no new wait for 30 minutes; a step that takes the whole host looks only when no step shares it, and a git hook's step under its own
-step's lock never looks. `busyIdleCpuPct` 0 turns this wait off, `heavyIdleCpuPct` 0 both CPU checks.
+with `every core still taken by ...`); `[]` turns that off. `heavyIdleCpuPct` 0 turns this check off.
+
+No step starts, small, heavy, whole host or `--light`, while more than `host.cpuMaxPct` (95) of the host's CPU is used,
+whatever program uses it. It waits in its line (`host CPU 98% busy; nothing new starts over 95% (host.cpuMaxPct)`), the
+most urgent first, for as long as the host is full: this wait never counts toward `delivery.queue.waitMinutes`. Starts
+go by what the host really does: one is counted by the cores it is expected to use until a reading shows it, so an idle
+host takes several at once, a nearly full one takes one at a time, and no reading lets in two heavy steps. A step that
+takes the whole host asks once the steps sharing it ended. A step under its own step's lock (a git hook's checks) and
+one taking back its share were let in already and never wait for it. `host.cpuMaxPct` 100 turns it off. Once a step or a
+held session wake has waited an hour for the CPU, the idle pass tells the delivery owner (the lead with none) and pages the owner through the
+team's `alerts` webhook, once per stretch.
+
 A step of any kind let in while less than `heavyIdleCpuPct` of the CPU was idle is fitted to the idle cores: its
 processes get `TEAMRIG_CPU_WORKERS`, how many to run at once (the host's cores times the idle share, 1 at least), for a
 test runner or build that starts a worker per core to read; teamrig limits nothing itself. As fewer workers take longer,
 its time limit is stretched by cores / workers, 3 times at most, as far as its lock's time left allows and never under
 the usual limit. It prints `few cores are idle: TEAMRIG_CPU_WORKERS=2 asks it to run that many processes at once`. On an
-idler host the variable is unset, also when the shell that queued the step had it. `heavyIdleCpuPct` 0 turns the fit off.
+idler host a small step has the variable unset, also when the shell that queued it had it. A heavy step has it there
+too wherever there is more than one core, at most `host.cpuMaxPct` of them (7 of 8 at 95), so its runner alone does not
+fill the host; that cap alone changes no time limit and prints nothing. `heavyIdleCpuPct` 0 turns the
+fit to idle cores off, and `host.cpuMaxPct` 100 turns off both the fit and the cap.
 With `serial`, or with `--exclusive`, it
 takes the lock instead and holds it while it waits for every step sharing the host to end, so a step that must run
 alone still does, and no new share is let in meanwhile; a merge and a deploy always take the whole host this way. It
@@ -9360,7 +9436,10 @@ outlives the shell, so it watches no shell; it waits for memory and the lock lik
 queue's own lines go to
 `<delivery dir>/detached/<id>.log`. That log starts with the tree the run was started on, in the two lines a
 `teamrig test` log starts with (`# folder:`, `# git:`), the folder a one-word line's leading `cd`, `chdir` or `pushd
-... &&` moves to as there, which the ledger records too; a tree that changed by the time its step starts gets a line,
+... &&` moves to as there, which the ledger records too; then a line names the run and
+the queue dispatcher it runs in, whose process every session's steps share, so never stop that process:
+`teamrig withdraw --session <s> --what <id>` drops the step while it waits. A tree that changed by the time its step
+starts gets a line,
 `the tree changed while it waited; it runs on <top level> at <commit>, clean|with uncommitted changes`. Its session's inbox gets `queue <id> started: <what>; log <path>` when it takes its
 turn, and a line that wakes the session, `queue <id> ended: <what>: <last line>; log <path>`, when it ends (`DONE exit
 0`, `FAILED exit <n>`, `TIMED OUT ...`) or is refused (`REFUSED ...`). The end line of a step `teamrig withdraw` took
@@ -9466,7 +9545,7 @@ Flags:
   host without the flag, as `teamrig merge` does, so a gate that moves a main branch never runs timed beside another
   heavy step, and refuses `--small` (exit 64). A `--kind push` step (a `git push` in the command names it) takes
   the whole host too, as its pre-push hook's gate runs inside it, unless `--small` (a push with no heavy hook).
-- `--light`: start at once holding nothing, as if the step had run `teamrig step-away` at its start, for a merge
+- `--light`: start holding nothing, once the host's CPU has room, as if the step had run `teamrig step-away` at its start, for a merge
   that mostly waits on remote checks: its command runs `teamrig step-back` before any local work (a rebase, a push
   gate), which takes the whole host in its turn, and `teamrig step-away` after it. The cutoff, a pipeline freeze and
   `--after` still hold it. With `--small`, `--exclusive` or `--pre-push`, refused (exit 64).
@@ -9527,7 +9606,8 @@ withdrew. Exit 0 when each chosen step was withdrawn or none waits, 1 when any i
 
 Flags:
 
-- `--what <text>`: withdraws the steps whose purpose holds the text (a queued step's `heavy: <label>`, a merge's `merge <repo>`).
+- `--what <text>`: withdraws the steps whose purpose holds the text (a queued step's `heavy: <label>`, a merge's
+  `merge <repo>`), or the one step whose detached run has the text as its id (`QUEUED <id>`), as its log's first lines say.
 - `--all`: withdraws every waiting step of the session.
 - `--session <id|name>`: the session; default `$TEAMRIG_SESSION`, else the session the tab is bound to.
 
@@ -12122,6 +12202,9 @@ daily budget while the team has no room today and, by default, is ahead of its p
 `budget.overAction` and
 `budget.quietHours` say. The lead's helpers and a lifted session's always go. See
 [Hooks and permissions](hooks.md#the-daily-budget-warnings-and-the-helper-gate).
+It also refuses the launch while more than `host.cpuMaxPct` (95) of the host's CPU is used: do that part in the session, or
+launch the helper later. It compares one read of the CPU with the last one stored and never waits, so with none stored in
+the last minute the launch goes.
 
 Flags: none.
 
@@ -12551,8 +12634,9 @@ teamrig hook needs-you < session.json
 Output: one JSON line, exit 0: `{"kind":"asks","asks"}` (`asks`: newest first, each as
 `{"session","tab","kind","text","task","since","focus"}`, `tab` the asking tab's title and `focus` whether its band
 offers Focus), or `{"kind":"off","why"}`. Each also carries `watch`, the files and folders the answer read that can
-turn no ask into one (the tabs folder, the team config, the renames and the inbox marks; none outside a team
-session), and `recheckAt`, epoch ms: 10 s on while asks show, since a tab's process ending changes no file; else
+turn no ask into one (`<team>/state/tab-asks.stamp`, which the same hooks write only when an ask begins, changes or
+ends, the team config, the renames and the inbox marks; the config alone with `needsYou.enabled` off; none outside a
+team session), and `recheckAt`, epoch ms: 10 s on while asks show, since a tab's process ending changes no file; else
 null. A mod that finds neither looks every 10 s.
 
 ### teamrig hook needs-you-focus

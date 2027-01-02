@@ -1,25 +1,30 @@
 import { KIT_NAME } from "../../core/home.js";
-import { changedIssues, planLinks } from "../../issues/links.js";
+import { changedIssues, planLinks, taskTree } from "../../issues/links.js";
 import { noPositionals } from "../args.js";
+import { taskIdOf } from "../inputs.js";
 import { openTeamKit, requireConfig } from "../kit.js";
-import { EXIT } from "../runtime.js";
+import { EXIT, RefusedError } from "../runtime.js";
 import { teamRegister } from "../team-register.js";
 import { shown } from "./issue-sync-lines.js";
 import { listedTracker } from "./listed-tracker.js";
 /**
- * `issue links [--repo <owner/name>] [--yes]`: puts the task tree on the GitHub issues of the team's `github.repos`.
- * Between two tasks mirrored in one repository (issues/links.ts), a feature's parts (the tasks it is planned after)
+ * `issue links [--repo <owner/name>] [--task <id>] [--yes]`: puts the task tree on
+ * the GitHub issues of the team's `github.repos`. Between two tasks mirrored in one repository (issues/links.ts),
+ * a feature's parts (the tasks it is planned after)
  * make it blocked by each and, with one feature, its sub-issue; any other `after` edge or a task wait makes the later
  * task blocked by the earlier one only. Without `--yes` it reads the links GitHub has and prints what it would change,
  * writing nothing; with it, it changes them, one call each. A link GitHub refuses alone (it would close a loop of
  * links) is skipped and named, and the rest are changed; any other failure stops the repository, so a rerun reads
  * again and changes only what is still left. The one link taken off is a sub-issue under a task that is not a feature
- * and only planned after it (T3155); any other a person set on GitHub stays. The task list is only read. Exit 1 when a
- * repository could not be read or a link not changed.
+ * and only planned after it (T3155); any other a person set on GitHub stays. `--task` limits the run to the links of
+ * that task and the parts under it, so one goal can be linked without the rest of the register. The task list is only
+ * read. Exit 1 when a repository could not be read or a link not changed.
  */
 export async function issueLinks(args, runtime) {
     noPositionals(args);
     const write = args.switches.has('yes');
+    const taskText = args.flags.get('task');
+    const root = taskText === undefined ? undefined : taskIdOf(taskText);
     const kit = await openTeamKit(runtime);
     const config = requireConfig(kit, runtime, 'read');
     const say = (line) => runtime.out.stdout(line);
@@ -29,6 +34,10 @@ export async function issueLinks(args, runtime) {
         return EXIT.ok;
     }
     const tasks = (await teamRegister(runtime, kit.paths, config).snapshot()).state.tasks;
+    const within = root === undefined ? undefined : treeOf(tasks, root, kit.paths.team);
+    if (within !== undefined) {
+        say(`TREE ${root}: ${within.size} task(s), it and the parts under it; no other task's links are planned`);
+    }
     const host = listed.tracker;
     const told = new Set();
     let failed = false;
@@ -51,7 +60,7 @@ export async function issueLinks(args, runtime) {
             continue;
         }
         read.notes.forEach((note) => say(`NOTE ${repo}: ${note}`));
-        const plan = planLinks(tasks, repo, read.issues);
+        const plan = planLinks(tasks, repo, read.issues, within);
         [...planLines(repo, plan), ...shown(plan.writes.map(linkLine))].forEach(say);
         if (write) {
             const end = await addLinks(host, plan.writes, say);
@@ -70,8 +79,24 @@ export async function issueLinks(args, runtime) {
             }
         }
     }
-    say(write ? `WROTE ${added} link(s) on GitHub; the task list was only read` : `PREVIEW nothing was written; ${KIT_NAME} issue links --yes adds the links above`);
+    say(write ? `WROTE ${added} link(s) on GitHub; the task list was only read` : `PREVIEW nothing was written; ${KIT_NAME} issue links${scopeWords(args)} --yes adds the links above`);
     return failed ? EXIT.failed : EXIT.ok;
+}
+/** The tree of `root`, refused when the register has no such task: an empty tree would read as nothing left to link. */
+function treeOf(tasks, root, team) {
+    if (!tasks.has(root)) {
+        throw new RefusedError(`team ${team}'s register has no ${root}`);
+    }
+    return taskTree(tasks, root);
+}
+/** The limits the preview was read with, so the `--yes` line it prints never changes more than it showed. */
+function scopeWords(args) {
+    return ['repo', 'task']
+        .map((name) => {
+        const value = args.flags.get(name);
+        return value === undefined ? '' : ` --${name} ${value}`;
+    })
+        .join('');
 }
 /**
  * Makes each change in turn. A link GitHub refuses on its own (a loop of links) is printed SKIPPED and the next one is

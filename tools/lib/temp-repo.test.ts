@@ -93,6 +93,33 @@ describe('TempRepo.copyFrom (T5032)', () => {
   });
 });
 
+describe('TempRepo.runLive (T7956)', () => {
+  it("hands over the stdout while the CLI runs, so the test can let it go on, then its exit, stdout and stderr", async () => {
+    const repo = new TempRepo('run-live');
+    try {
+      const release = join(repo.outside, 'release');
+      const cli = repo.write('cli.mjs', `import { existsSync } from 'node:fs';
+console.log('waiting');
+const look = setInterval(() => {
+  if (!existsSync(${JSON.stringify(release)})) return;
+  clearInterval(look);
+  console.log('released');
+  console.error('to stderr');
+  process.exitCode = 3;
+}, 20);
+`);
+      const run = await repo.runLive(cli, (stdout) => {
+        if (stdout === 'waiting\n') {
+          writeFileSync(release, '');
+        }
+      });
+      assert.deepEqual(run, { status: 3, stdout: 'waiting\nreleased\n', stderr: 'to stderr\n' });
+    } finally {
+      repo.remove();
+    }
+  });
+});
+
 describe('TempRepo.remove (T5814)', () => {
   it('removes its folder while a child process ending there still holds it as its cwd', async () => {
     const repo = new TempRepo('held-cwd').init();

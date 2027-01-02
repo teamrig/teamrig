@@ -15,13 +15,15 @@ import { FakeClock } from '../testing/fake-clock.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { MemoryFiles, normalisePath } from '../testing/memory-files.ts';
 import type { Files } from '../core/files.ts';
+import { FakeCpuCounters } from '../testing/fake-cpu-counters.ts';
 import { FakeHostCpu } from '../testing/fake-host-cpu.ts';
 import { FakeHostMemory, noLoadingTabs } from '../testing/fake-host-memory.ts';
 import { JERUSALEM } from '../testing/zone.ts';
 import type { AdmissionRules, AdmissionSource } from './admission.ts';
 import { fixedAdmission, SettableAdmission } from '../testing/fixed-admission.ts';
 import type { OpenCharge } from './class-turns.ts';
-import { CPU_PASS_MS } from './cpu-wait-file.ts';
+import { CpuCeiling } from './cpu-ceiling.ts';
+import type { HeldWakes, StartPlace } from './held-wakes.ts';
 import { CpuGate, startIdleOf, type CpuGateConfig } from './cpu.ts';
 import {
   busyText,
@@ -82,6 +84,8 @@ function heldBy(overrides: Partial<HostLockInfo> = {}): string {
 }
 
 interface World {
+  /** The host's CPU, which only a world with `busyPct` reads. */
+  readonly host: FakeCpuCounters;
   readonly files: MemoryFiles;
   readonly clock: FakeClock;
   readonly running: Set<number>;
@@ -98,13 +102,14 @@ const SMALL: StepNeed = { shares: true, reserveMb: 2048 };
 const noGap: Sleep = async () => undefined;
 
 /** The CPU gate's keys in these specs: the config defaults, but for the kinds whose runner uses every core. */
-const CPU_GATE: CpuGateConfig = { heavyIdleCpuPct: 25, busyIdleCpuPct: 10, cpuWaitMinutes: 5, allCoreKinds: ['test', 'push'] };
+const CPU_GATE: CpuGateConfig = { heavyIdleCpuPct: 25, allCoreKinds: ['test', 'push'] };
 
 /**
  * The host lock over files in memory at 10:00, with this process and `OTHER` running; `sleep` default the clock's.
  * With `memory`, every step passes a memory gate ({@link GATE}) over that host first; with `admission`, the line is
  * ordered by those rules, or by the ones that source gives at each look; with `cpu`, every step passes a CPU gate over that host
- * ({@link CPU_GATE}); with `requests`, a waiting step reads its request again from that source.
+ * ({@link CPU_GATE}); with `requests`, a waiting step reads its request again from that source; with `busyPct`, every
+ * start passes a CPU ceiling of 95% over a host that busy, its `host` the test's to change.
  */
 function world(
   initial: Readonly<Record<string, string>> = {},
@@ -113,10 +118,15 @@ function world(
   admission?: AdmissionRules | AdmissionSource,
   cpu?: FakeHostCpu,
   requests?: RequestSource,
+  busyPct?: number,
+  heldWakes?: Pick<HeldWakes, 'releaseAhead'>,
 ): World {
   const files = new MemoryFiles(initial);
   const clock = new FakeClock('2030-01-08T10:00:00Z');
   const running = new Set([ME, OTHER]);
+  const host = new FakeCpuCounters(clock, busyPct);
+  // The ceiling's own gap passes on the clock but is no sleep of the lock's.
+  const passGap: Sleep = async (ms) => clock.advance(ms);
   let ids = 0;
   const lock = new HostLock(PATH, TTL_MS, {
     files,
@@ -132,9 +142,11 @@ function world(
     ...(memory === undefined ? {} : { memory: new MemoryGate(memory, noGap, GATE, noLoadingTabs) }),
     ...(admission === undefined ? {} : { admission: 'rules' in admission ? admission : fixedAdmission(admission) }),
     ...(cpu === undefined ? {} : { cpu: new CpuGate(cpu, noGap, CPU_GATE) }),
+    ...(busyPct === undefined ? {} : { ceiling: new CpuCeiling(PATH, 95, { cpu: host, files, clock, sleep: passGap }) }),
+    ...(heldWakes === undefined ? {} : { heldWakes }),
     ...(requests === undefined ? {} : { requests }),
   });
-  return { files, clock, running, lock };
+  return { files, clock, running, lock, host };
 }
 
 /** What a step that joined the line at 10:00 behind the lock {@link infoOf} holds says it waits on, on the team's clock. */
@@ -2442,7 +2454,7 @@ describe('HostLock a step admitted away, which takes the whole host only for its
 
   it('admits it with no share while another step holds the whole host, its record asking the whole host back', async () => {
     const { files, lock } = world({}, undefined, undefined, PIPELINE);
-    const light = await lock.startAway('alpha', 'light: merge', { reserveMb: 900, request: MERGE });
+    const light = await lightOf(lock, 900, MERGE);
     const whole = await lock.acquire('bravo', 'heavy: merge', 0, 30_000, () => undefined, { request: MERGE, exclusive: true });
     assert.equal(whole.kind, 'taken', 'the light step holds nothing the whole host waits on');
     const away = recordIn(files, `${AWAY}/${light.id}.json`);
@@ -2454,7 +2466,7 @@ describe('HostLock a step admitted away, which takes the whole host only for its
 
   it('takes the whole host back in its turn, sets it aside again after, and stays away when it steps away twice', async () => {
     const { files, clock, lock } = world({}, undefined, undefined, PIPELINE);
-    const light = await lock.startAway('alpha', 'light: merge', { reserveMb: 900, request: MERGE });
+    const light = await lightOf(lock, 900, MERGE);
     const other = await lock.acquire('bravo', 'heavy: merge', 0, 30_000, () => undefined, { request: MERGE, exclusive: true });
     assert.ok(other.kind === 'taken');
     clock.advance(10 * 60_000);
@@ -2479,7 +2491,7 @@ describe('HostLock a step admitted away, which takes the whole host only for its
   it('gives up the whole host it took back when the shares outlast its wait, and stays away to ask again (T7087)', async () => {
     const [path, text] = shareFile(shareOf());
     const { files, lock } = world({ [path]: text }, undefined, undefined, PIPELINE);
-    const light = await lock.startAway('alpha', 'light: merge', { reserveMb: 900, request: MERGE });
+    const light = await lightOf(lock, 900, MERGE);
     const busy = await lock.takeBack(light.id, 0, 30_000, () => undefined);
     assert.equal(busy.kind === 'busy' ? busy.holder.kind : busy.kind, 'draining');
     assert.deepEqual([files.get(PATH), await files.list(AWAY)], [undefined, ['t1.json']], 'no lock is left, and its record is kept');
@@ -2489,9 +2501,9 @@ describe('HostLock a step admitted away, which takes the whole host only for its
 
   it('removes its record on its release while away, and once its process is gone at the next look', async () => {
     const { files, lock } = world({}, undefined, undefined, PIPELINE);
-    const light = await lock.startAway('alpha', 'light: merge', { reserveMb: 0 });
+    const light = await lightOf(lock, 0);
     assert.deepEqual([await lock.release(light), await files.list(AWAY)], [true, []]);
-    const killed = await lock.startAway('alpha', 'light: merge', { reserveMb: 0 });
+    const killed = await lightOf(lock, 0);
     await files.write(`${AWAY}/${killed.id}.json`, JSON.stringify({ ...recordIn(files, `${AWAY}/${killed.id}.json`), pid: 7777 }));
     const next = await lock.acquire('bravo', 'heavy: specs', 0, 30_000, () => undefined, { request: REQUEST });
     assert.deepEqual([next.kind, await files.list(AWAY), await lock.setAside(killed.id)], ['taken', [], { kind: 'none' }]);
@@ -2499,7 +2511,7 @@ describe('HostLock a step admitted away, which takes the whole host only for its
 
   it('keeps the whole host of a lock whose ask cannot be read, as a lock of an older teamrig', async () => {
     const { files, lock } = world({}, undefined, undefined, PIPELINE);
-    const light = await lock.startAway('alpha', 'light: merge', { reserveMb: 900, request: MERGE });
+    const light = await lightOf(lock, 900, MERGE);
     assert.equal((await lock.takeBack(light.id, 0, 30_000, () => undefined)).kind, 'taken');
     const held = recordIn(files, PATH);
     await files.write(PATH, JSON.stringify({ ...held, asked: { reserveMb: -1 } }));
@@ -2508,6 +2520,15 @@ describe('HostLock a step admitted away, which takes the whole host only for its
     assert.notEqual(files.get(PATH), undefined);
   });
 });
+
+/** Alpha's light step, just started: the lock it holds its place by. */
+async function lightOf(lock: HostLock, reserveMb: number, request?: LineRequest): Promise<HostLockInfo> {
+  const taking = await lock.acquire('alpha', 'light: merge', 0, 30_000, () => undefined, { light: true, need: { shares: false, reserveMb }, ...(request === undefined ? {} : { request }) });
+  if (taking.kind !== 'taken') {
+    throw new Error(`the light step did not start: ${taking.kind}`);
+  }
+  return taking.lock;
+}
 
 describe('HostLock CPU room for a second heavy step (T2700)', () => {
   const busyCpuText = 'host CPU 10% idle, 25% needed (delivery.queue.heavyIdleCpuPct) beside 1 heavy step: po (heavy: build) since 2030-01-08 09:50 UTC';
@@ -2538,114 +2559,139 @@ describe('HostLock CPU room for a second heavy step (T2700)', () => {
     const running = heavyOf();
     const { files, lock } = world(Object.fromEntries([shareFile(running)]), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(10));
     const taking = await lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { request: REQUEST });
-    assert.deepEqual([taking, await files.list(SHARED)], [{ kind: 'busy', holder: { kind: 'cpu', key: 'heavyIdleCpuPct', idlePct: 10, needPct: 25, running: [running] } }, ['other.json']]);
-    const holder: LockWait = { kind: 'cpu', key: 'heavyIdleCpuPct', idlePct: 10, needPct: 25, running: [running] };
+    assert.deepEqual([taking, await files.list(SHARED)], [{ kind: 'busy', holder: { kind: 'cpu', idlePct: 10, needPct: 25, running: [running] } }, ['other.json']]);
+    const holder: LockWait = { kind: 'cpu', idlePct: 10, needPct: 25, running: [running] };
     assert.deepEqual([holderText(holder, TimeZone.UTC), busyText(holder, TimeZone.UTC), waitText(holder, 1, TimeZone.UTC)], [busyCpuText, `host CPU still busy: ${busyCpuText}`, `${busyCpuText}; 1 ahead in line`]);
   });
 
-  it('needs only busyIdleCpuPct for a heavy step alone on the host, and for a small step beside a heavy one (T7734)', async () => {
-    const alone = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(10));
-    const heavy = await alone.lock.acquire('alpha', 'heavy: build', 0, 30_000, () => undefined, { request: REQUEST });
-    const shared = world(Object.fromEntries([shareFile(heavyOf())]), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(10));
-    const small = await shared.lock.acquire('alpha', 'heavy: specs', 0, 30_000, () => undefined, { need: SMALL, request: REQUEST });
-    assert.deepEqual([heavy.kind, small.kind], ['taken', 'taken']);
-  });
 });
 
-describe('HostLock on a host another program keeps busy (T7734)', () => {
-  const BOUND_MS = CPU_GATE.cpuWaitMinutes * 60_000;
-  const busyLine = 'host CPU 5% idle, 10% needed (delivery.queue.busyIdleCpuPct)';
+describe('HostLock under the CPU ceiling (T8427)', () => {
+  const HOUR_MS = 60 * 60_000;
   const steps: readonly (readonly [string, StepAsk])[] = [
     ['a small step', { need: SMALL, request: REQUEST }],
-    ['a heavy step alone', { request: REQUEST }],
+    ['a heavy step', { request: REQUEST }],
     ['a step that takes the whole host', { request: REQUEST, exclusive: true }],
+    ['a light step', { light: true, request: REQUEST }],
   ];
+  const busyWorld = (busyPct: number, initial: Readonly<Record<string, string>> = {}, each?: (clock: FakeClock, files: MemoryFiles) => Sleep, heldWakes?: Pick<HeldWakes, 'releaseAhead'>): World =>
+    world(initial, each, new FakeHostMemory(64_000), { ...PIPELINE, maxSmallParallel: 8, perSessionRunning: 0 }, new FakeHostCpu(100), undefined, busyPct, heldWakes);
+
+  /** A busy world whose host calms down to `calmPct` once `afterMs` passed. */
+  function calmingWorld(afterMs: number, calmPct: number, initial: Readonly<Record<string, string>> = {}): World {
+    const made: World = busyWorld(100, initial, (clock) => async (ms) => {
+      await clock.sleep(ms);
+      if (clock.now() - Date.parse('2030-01-08T10:00:00Z') >= afterMs) {
+        made.host.busy(calmPct);
+      }
+    });
+    return made;
+  }
 
   for (const [label, ask] of steps) {
-    it(`keeps ${label} waiting, its line naming the CPU, and starts it once cpuWaitMinutes ran out`, async () => {
-      const { clock, lock } = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(5));
+    it(`keeps ${label} waiting on a full host past its own wait, and starts it once there is room`, async () => {
+      const { clock, lock } = calmingWorld(3 * HOUR_MS, 20);
       const from = clock.now();
       const told: string[] = [];
-      const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), ask);
-      assert.deepEqual([taking.kind, clock.now() - from, told], ['taken', BOUND_MS, [busyLine]]);
+      const taking = await lock.acquire('alpha', 'heavy: x', HOUR_MS, 30_000, (holder, ahead) => told.push(waitText(holder, ahead, TimeZone.UTC)), ask);
+      assert.deepEqual([taking.kind, told], ['taken', ['host CPU 100% busy; nothing new starts over 95% (host.cpuMaxPct)']]);
+      assert.ok(clock.now() - from >= 3 * HOUR_MS && clock.now() - from < 3 * HOUR_MS + 2 * 60_000, String(clock.now() - from));
     });
 
-    it(`starts ${label} at once on an idle host`, async () => {
-      const { clock, lock } = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu());
-      const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, () => undefined, ask);
+    it(`starts ${label} without a wait on an idle host`, async () => {
+      const { clock, lock } = busyWorld(0);
+      const taking = await lock.acquire('alpha', 'heavy: x', HOUR_MS, 30_000, () => undefined, ask);
       assert.deepEqual([taking.kind, clock.sleeps], ['taken', []]);
     });
   }
 
-  /** The minutes each of alpha's `count` small steps waited, one started after the other. */
-  async function waitsOf(lock: HostLock, clock: FakeClock, count: number): Promise<number[]> {
-    const waits: number[] = [];
-    for (let step = 0; step < count; step += 1) {
-      const from = clock.now();
-      const taking = await lock.acquire('alpha', 'heavy: specs', 60 * 60_000, 30_000, () => undefined, { need: SMALL, request: REQUEST });
-      assert.equal(taking.kind, 'taken');
-      waits.push((clock.now() - from) / 60_000);
-    }
-    return waits;
-  }
-
-  it('makes four steps in line on a host with no idle CPU wait one bound in all, not one each', async () => {
-    const cpu = new FakeHostCpu(0);
-    const { clock, lock } = world({}, undefined, new FakeHostMemory(64_000), { ...PIPELINE, maxSmallParallel: 8, perSessionRunning: 0 }, cpu);
-    assert.deepEqual(await waitsOf(lock, clock, 4), [CPU_GATE.cpuWaitMinutes, 0, 0, 0]);
+  it('refuses a step that asked not to wait at all', async () => {
+    const { files, lock } = busyWorld(100);
+    const taking = await lock.acquire('alpha', 'heavy: x', 0, 30_000, () => undefined, { request: REQUEST });
+    assert.deepEqual([taking, await files.list(SHARED), await files.list(QUEUE)], [{ kind: 'busy', holder: { kind: 'full', busyPct: 100, startingCores: 0, maxPct: 95 } }, [], []]);
   });
 
-  it('waits again once the pass after the bound is over, and once a look found the CPU idle', async () => {
-    const cpu = new FakeHostCpu(0);
-    const { files, clock, lock } = world({}, undefined, new FakeHostMemory(64_000), { ...PIPELINE, maxSmallParallel: 8, perSessionRunning: 0 }, cpu);
-    const first = await waitsOf(lock, clock, 1);
-    clock.advance(CPU_PASS_MS);
-    const afterPass = await waitsOf(lock, clock, 1);
-    clock.advance(CPU_PASS_MS);
-    cpu.idles(0, 50);
-    await waitsOf(lock, clock, 1);
-    assert.deepEqual([first, afterPass, files.get(`${PATH}.cpu-wait`)], [[5], [5], undefined]);
+  it('keeps the steps behind the one the CPU holds in line too, and starts them all', async () => {
+    const { lock } = calmingWorld(3 * HOUR_MS, 0);
+    const takings = await Promise.all(['alpha', 'bravo', 'carol'].map((session) => lock.acquire(session, 'small: x', HOUR_MS, 30_000, () => undefined, { need: SMALL, request: REQUEST })));
+    assert.deepEqual(takings.map(({ kind }) => kind), ['taken', 'taken', 'taken']);
   });
 
-  it('keeps the pass through an idle moment, so the next step on the busy host does not wait again', async () => {
-    const cpu = new FakeHostCpu(0);
-    const { clock, lock } = world({}, undefined, new FakeHostMemory(64_000), { ...PIPELINE, maxSmallParallel: 8, perSessionRunning: 0 }, cpu);
-    const first = await waitsOf(lock, clock, 1);
-    cpu.idles(50);
-    assert.deepEqual([first, await waitsOf(lock, clock, 2)], [[CPU_GATE.cpuWaitMinutes], [0, 0]]);
+  it('starts light steps released at one moment one after another on a nearly full host, a blocker first', async () => {
+    const { clock, lock } = busyWorld(90);
+    const started: (readonly [string, number])[] = [];
+    const start = async (session: string, priority: number): Promise<void> => {
+      await lock.acquire(session, 'light: merge', HOUR_MS, 30_000, () => undefined, { light: true, request: { ...REQUEST, priority } });
+      started.push([session, clock.now()]);
+    };
+    await Promise.all([start('alpha', 2), start('bravo', 2), start('carol', -1)]);
+    assert.equal(started.length, 3);
+    assert.equal(started.findIndex(([session]) => session === 'carol') <= 1, true, 'only one that looked before it joined the line may be ahead');
+    const gaps = started.slice(1).map(([, at], index) => at - (started[index]?.[1] ?? 0));
+    assert.ok(gaps.every((gap) => gap >= 10_000), `no two within one reading: ${gaps.join(', ')}`);
   });
 
-  it('starts a waiting step as soon as enough of the CPU is idle', async () => {
-    const { clock, lock } = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(10).idles(5, 9));
-    const taking = await lock.acquire('alpha', 'heavy: specs', 60 * 60_000, 30_000, () => undefined, { need: SMALL, request: REQUEST });
-    assert.deepEqual([taking.kind, clock.sleeps], ['taken', [FIRST_IN_LINE_POLL_MS, FIRST_IN_LINE_POLL_MS]]);
+  it('starts a light step beside a whole host held, and behind no heavy step in line', async () => {
+    const { lock } = world(Object.fromEntries([[PATH, storedText(infoOf())], ticket(waiterOf('2030-01-08T09:59:00.000Z'))]), undefined, undefined, PIPELINE, undefined, undefined, 0);
+    const taking = await lock.acquire('alpha', 'light: merge', 0, 30_000, () => undefined, { light: true, request: REQUEST });
+    assert.equal(taking.kind, 'taken');
   });
 
-  it('counts the bound from the first CPU wait, also when memory was short in between', async () => {
-    const memory = new FakeHostMemory(16_000);
+  it('names a light ticket so an older teamrig, which reads .json tickets alone, holds no step behind it', async () => {
+    const seen: string[] = [];
+    const made: World = busyWorld(100, {}, (clock, files) => async (ms) => {
+      seen.push(...(await files.list(QUEUE)));
+      await made.lock.withdraw('alpha', () => true);
+      await clock.sleep(ms);
+    });
+    await made.lock.acquire('alpha', 'light: merge', HOUR_MS, 30_000, () => undefined, { light: true, request: REQUEST });
+    assert.equal(seen.length, 1);
+    assert.match(seen[0] ?? '', /^\d{15}-[^/\\]+\.light$/);
+  });
+
+  it('lets the more urgent held wakes go before a step about to start, and none less urgent', async () => {
+    const asked: StartPlace[] = [];
+    const { lock } = busyWorld(0, {}, undefined, { releaseAhead: async (_reading, place) => (place === undefined ? false : asked.push(place) > 0) });
+    await lock.acquire('alpha', 'small: x', 0, 30_000, () => undefined, { need: SMALL, request: { ...REQUEST, priority: 1 } });
+    assert.deepEqual(asked, [{ urgency: 1, since: Date.parse('2030-01-08T10:00:00Z') }]);
+  });
+
+  it('withdraws a light step the CPU holds, leaving no record of it', async () => {
+    const made: World = busyWorld(100, {}, (clock) => async (ms) => {
+      await made.lock.withdraw('alpha', () => true);
+      await clock.sleep(ms);
+    });
+    const taking = await made.lock.acquire('alpha', 'light: merge', HOUR_MS, 30_000, () => undefined, { light: true, request: REQUEST });
+    assert.deepEqual([taking.kind, await made.lock.asideShares(), await made.files.list(QUEUE)], ['withdrawn', [], []]);
+  });
+
+  it('asks for a step that takes the whole host once the steps sharing it ended, and holds the lock meanwhile', async () => {
+    const made: World = busyWorld(100, Object.fromEntries([shareFile(heavyOf())]), (clock, files) => async (ms) => {
+      await clock.sleep(ms);
+      const waited = clock.now() - Date.parse('2030-01-08T10:00:00Z');
+      if (waited >= 60_000) {
+        await files.remove(`${SHARED}/other.json`);
+      }
+      if (waited >= 4 * HOUR_MS) {
+        made.host.busy(40);
+      }
+    });
     const causes: string[] = [];
-    const { clock, lock } = world(
-      {},
-      (time) => async (ms) => {
-        await time.sleep(ms);
-        const waited = time.now() - Date.parse('2030-01-08T10:00:00Z');
-        memory.free = waited >= 60_000 && waited < 120_000 ? 100 : 16_000;
-      },
-      memory,
-      PIPELINE,
-      new FakeHostCpu(5),
-    );
-    const from = clock.now();
-    const taking = await lock.acquire('alpha', 'heavy: specs', 60 * 60_000, 30_000, (holder) => causes.push(holder.kind), { need: SMALL, request: REQUEST });
-    assert.deepEqual([taking.kind, causes, clock.now() - from], ['taken', ['cpu', 'memory', 'cpu'], BOUND_MS]);
+    const taking = await made.lock.acquire('alpha', 'heavy: merge', HOUR_MS, 30_000, (holder) => causes.push(holder.kind), { request: REQUEST, exclusive: true });
+    assert.deepEqual([taking.kind, causes], ['taken', ['draining', 'full']]);
+    assert.ok(taking.kind === 'taken' && Date.parse(taking.lock.expiresAt) - made.clock.now() === TTL_MS, 'its step gets its whole time');
   });
 
-  it('takes the lock for a step that runs alone without a CPU look while steps still share the host, as it waits for them to end', async () => {
-    const cpu = new FakeHostCpu(0);
-    const { files, lock } = world(Object.fromEntries([shareFile(heavyOf())]), undefined, new FakeHostMemory(16_000), PIPELINE, cpu);
-    const told: string[] = [];
-    await lock.acquire('alpha', 'heavy: merge', 0, 30_000, (holder) => told.push(holder.kind), { request: REQUEST, exclusive: true });
-    assert.deepEqual([told, cpu.reads, files.get(PATH)], [['draining'], 0, undefined]);
+  it('never holds a step that takes back its share, and fits it to the idle cores', async () => {
+    const { lock, host } = busyWorld(0);
+    const light = await lightOf(lock, 900, REQUEST);
+    host.busy(97);
+    const back = await lock.takeBack(light.id, 0, 30_000, () => undefined);
+    assert.deepEqual([back.kind, back.kind === 'taken' ? back.fit : undefined], ['taken', { workers: 1, stretch: 3 }]);
+  });
+
+  it('names what just started when that is what keeps the next step out', () => {
+    assert.equal(holderText({ kind: 'full', busyPct: 60, startingCores: 3, maxPct: 95 }, TimeZone.UTC), 'host CPU 60% busy, and 3 of its cores counted for what just started; nothing new starts over 95% (host.cpuMaxPct)');
   });
 });
 
@@ -2672,38 +2718,39 @@ describe('HostLock: the idle CPU a step was let in on (T7734)', () => {
     return taking.kind === 'taken' ? taking.startIdleCpuPct : taking.kind;
   }
 
-  const admitted: readonly (readonly [string, readonly HostShare[], StepAsk])[] = [
-    ['a small step', [], { need: SMALL, request: REQUEST }],
-    ['a heavy step beside a heavy one', [heavyOf()], { request: REQUEST }],
-    ['a step that takes the whole host', [], WHOLE],
-  ];
-  for (const [label, shares, ask] of admitted) {
-    it(`names the reading of the look that let ${label} in, not an earlier one`, async () => {
-      const host = world(Object.fromEntries(shares.map((share) => shareFile(share))), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(40).idles(5));
-      assert.equal(await startIdleOn(host, ask), 40);
-    });
-  }
+  it('names the reading of the look that let a heavy step in beside a heavy one, not an earlier one', async () => {
+    const host = world(Object.fromEntries([shareFile(heavyOf())]), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(40).idles(5));
+    assert.equal(await startIdleOn(host, { request: REQUEST }), 40);
+  });
 
   it('names none with no CPU gate', async () => {
     const ungated = world({}, undefined, new FakeHostMemory(16_000), PIPELINE);
     assert.equal(await startIdleOn(ungated, WHOLE), undefined);
   });
 
-  for (const [label, ask] of [['a small step', { need: SMALL, request: REQUEST }], ['a step that takes the whole host', WHOLE]] as const) {
-    it(`fits ${label} let in once cpuWaitMinutes ran out to the cores its last look found idle`, async () => {
-      const { lock } = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(5));
-      const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, () => undefined, ask);
-      assert.deepEqual(taking.kind === 'taken' ? startIdleOf(taking) : taking.kind, { startIdleCpuPct: 5, fit: { workers: 1, stretch: 3 } });
+  const CAPPED = { workers: 7, stretch: 1 };
+
+  for (const [label, ask, idler] of [
+    ['a small step', { need: SMALL, request: REQUEST }, {}],
+    ['a step that takes the whole host', WHOLE, { fit: CAPPED }],
+  ] as const) {
+    it(`fits ${label} let in on a busy host to the cores found idle, and with heavyIdleCpuPct idle keeps only a heavy one under the CPU ceiling`, async () => {
+      const startOn = async (busyPct: number): Promise<unknown> => {
+        const { lock } = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(), undefined, busyPct);
+        const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, () => undefined, ask);
+        return taking.kind === 'taken' ? startIdleOf(taking) : taking.kind;
+      };
+      assert.deepEqual([await startOn(94), await startOn(75)], [{ startIdleCpuPct: 6, fit: { workers: 1, stretch: 3 } }, { startIdleCpuPct: 25, ...idler }]);
     });
   }
 
-  it('fits no step on a host with heavyIdleCpuPct idle', async () => {
-    const { lock } = world({}, undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(25));
-    const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, () => undefined, WHOLE);
-    assert.deepEqual(taking.kind === 'taken' ? startIdleOf(taking) : taking.kind, { startIdleCpuPct: 25 });
+  it('keeps a heavy step let in beside a heavy one under the CPU ceiling too, with the reading of its own look (T8427)', async () => {
+    const { lock } = world(Object.fromEntries([shareFile(heavyOf())]), undefined, new FakeHostMemory(16_000), PIPELINE, new FakeHostCpu(40), undefined, 0);
+    const taking = await lock.acquire('alpha', 'heavy: x', 60 * 60_000, 30_000, () => undefined, { request: REQUEST });
+    assert.deepEqual(taking.kind === 'taken' ? startIdleOf(taking) : taking.kind, { startIdleCpuPct: 40, fit: CAPPED });
   });
 
-  it('names none for a step that waited for shares to end after it took the whole host', async () => {
+  it('names the reading taken once the shares ended, for a step that waited for them after it took the whole host', async () => {
     const host = world(
       Object.fromEntries([shareFile(heavyOf())]),
       (time, store) => async (ms) => {
@@ -2712,9 +2759,11 @@ describe('HostLock: the idle CPU a step was let in on (T7734)', () => {
       },
       new FakeHostMemory(16_000),
       PIPELINE,
-      new FakeHostCpu(40),
+      new FakeHostCpu(),
+      undefined,
+      60,
     );
-    assert.equal(await startIdleOn(host, WHOLE), undefined);
+    assert.equal(await startIdleOn(host, WHOLE), 40);
   });
 });
 
@@ -3071,7 +3120,7 @@ describe('HostLock a taking that throws holds nothing (T7087)', () => {
     const memory = new MemoryFiles({});
     const files = new FaultyFiles(memory);
     const lock = lockOver(files, new FakeClock('2030-01-08T10:00:00Z'), ME, undefined, PIPELINE);
-    const light = await lock.startAway('alpha', 'light: merge', { reserveMb: 0 });
+    const light = await lightOf(lock, 0);
     files.fail('remove', `${AWAY}/${light.id}.json`, systemError('EPERM'));
     await assert.rejects(lock.takeBack(light.id, 0, 30_000, () => undefined), /EPERM/);
     assert.deepEqual([await heldIn(memory), await memory.list(AWAY)], [[undefined, []], ['t1.json']]);

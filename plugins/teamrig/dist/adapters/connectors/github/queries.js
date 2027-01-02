@@ -1,6 +1,6 @@
 /**
  * The only GraphQL texts teamrig sends to GitHub: reads of a repository's issues, their lists in one text per page
- * size (LIST_QUERIES), and of its pull requests, a page at a time. gh.ts refuses a `gh api graphql` run whose query is not one of these word for word, so a query never writes (no
+ * size (LIST_QUERIES), of its pull requests, a page at a time, and of its discussion categories. gh.ts refuses a `gh api graphql` run whose query is not one of these word for word, so a query never writes (no
  * mutation) and never reads past the fields below.
  */
 /** Issues one page of the links and fields reads holds: GitHub's largest page. */
@@ -201,8 +201,24 @@ ${HEAD_VARIABLES.map((head) => `    ${head}: pullRequests(headRefName: $${head},
 export function branchPullsArgs(owner, name, heads) {
     return ['api', 'graphql', ...field('query', BRANCH_PULLS_QUERY), ...field('owner', owner), ...field('name', name), ...HEAD_VARIABLES.flatMap((head, index) => field(head, heads[index] ?? ''))];
 }
+/**
+ * A repository's node id, whether its discussions are on, and their categories, as a discussion's opening reads them.
+ * One page holds them all: GitHub keeps at most 25 categories in a repository.
+ */
+export const DISCUSSION_CATEGORIES_QUERY = `query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    id
+    hasDiscussionsEnabled
+    discussionCategories(first: 100) { nodes { id name } }
+  }
+}`;
+/** The arguments for the read of the discussion categories of `owner/name`. */
+export function discussionCategoriesArgs(owner, name) {
+    return ['api', 'graphql', ...field('query', DISCUSSION_CATEGORIES_QUERY), ...field('owner', owner), ...field('name', name)];
+}
 /** Each shipped text with the variables it declares: gh.ts runs a query only with these, each at most once. */
 export const QUERY_VARIABLES = new Map([
+    [DISCUSSION_CATEGORIES_QUERY, new Set(['owner', 'name'])],
     [BRANCH_PULLS_QUERY, new Set(['owner', 'name', ...HEAD_VARIABLES])],
     ...LIST_QUERIES.map(({ state, text }) => [text, new Set(['owner', 'name', 'after', ...(state === 'closed' ? ['since'] : [])])]),
     [ISSUE_LINKS_QUERY, new Set(['owner', 'name', 'after'])],

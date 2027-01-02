@@ -81,6 +81,7 @@ const CHILD_TAKES: Readonly<Record<Exclude<keyof KitConfig, keyof typeof REWORKE
   ownerGates: 'copy',
   pluginDirs: 'copy',
   securityGates: 'copy',
+  host: 'copy',
   hosts: 'copy',
   ruleConflicts: 'copy',
   messages: 'copy',
@@ -129,6 +130,7 @@ const CHILD_TAKES: Readonly<Record<Exclude<keyof KitConfig, keyof typeof REWORKE
   statusLine: 'copy',
   priorities: 'copy',
   levels: 'copy',
+  featureHints: 'copy',
 };
 
 const TAKES: ReadonlyMap<string, ChildTake> = new Map(Object.entries(CHILD_TAKES));

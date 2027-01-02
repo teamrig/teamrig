@@ -248,6 +248,16 @@ export interface SkillsConfig {
   readonly otherAreas: OtherAreaListing;
 }
 
+/** `host`: what teamrig leaves free on the computer it runs on, whatever the team. */
+export interface HostLoadConfig {
+  /**
+   * While more than this % of the host's CPU time is used, whatever program uses it, nothing new starts: each start
+   * waits, the most urgent first, until the host has room for it. A heavy step is told to run at most
+   * this % of the cores in processes at once, so it does not fill the host by itself. 100 turns this off.
+   */
+  readonly cpuMaxPct: number;
+}
+
 export interface LockConfig {
   readonly ttlMs: number;
   readonly pollMs: number;
@@ -714,7 +724,7 @@ export function isUpdateChannel(value: unknown): value is UpdateChannel {
 
 /**
  * The team's word on `teamrig kit auto-update` (T6180). The choice itself is each person's, in their kit home: the team
- * only suggests a channel, which a session start shows a member once as a hint while they have not turned it on.
+ * only suggests a channel, which a session start shows a member once as a hint after they turned it off (T7650).
  */
 export interface AutoUpdateConfig {
   /** The channel to suggest; unset, no hint is shown. */
@@ -1452,18 +1462,10 @@ export interface QueueConfig {
    * In `pipeline` admission, a heavy queued step joins another heavy one already sharing the host only while at least
    * this % of the host's CPU time is idle (read over 2 seconds), as two test runs fanned out over every core slow each
    * other until their time limits fire. A step let in while less than this is idle is also told how many processes to
-   * run at once (TEAMRIG_CPU_WORKERS) and gets up to 3 times its time limit; 0 reads no CPU, for busyIdleCpuPct too,
+   * run at once (TEAMRIG_CPU_WORKERS) and gets up to 3 times its time limit; 0 lets it join whatever the CPU reads
    * and fits no step.
    */
   readonly heavyIdleCpuPct: number;
-  /**
-   * A small queued step, or a heavy one with no other heavy step beside it, waits while less than this % of the host's
-   * CPU time is idle (read over 2 seconds), whatever program keeps it busy, for cpuWaitMinutes at most; 0 turns this
-   * wait off.
-   */
-  readonly busyIdleCpuPct: number;
-  /** The longest the line waits on busyIdleCpuPct in all, counted from its first such wait; its steps then start on the busy host for 30 minutes without another. */
-  readonly cpuWaitMinutes: number;
   /**
    * The kinds of queued step (`teamrig queue --kind`) whose runner starts a worker per core, such as a test suite or a
    * push or merge running the local gate: in `pipeline` admission a heavy step of one of them waits while another
@@ -2417,6 +2419,7 @@ export interface KitConfig {
   readonly contextFiles: ContextFilesConfig;
   readonly memory: MemoryConfig;
   readonly lock: LockConfig;
+  readonly host: HostLoadConfig;
   readonly exec: ExecConfig;
   readonly changes: ChangesConfig;
   readonly pushGuard: PushGuardConfig;
@@ -2502,5 +2505,12 @@ export interface KitConfig {
   readonly priorities: PrioritiesConfig;
   /** Each session's Claude Code model and effort, by id; the lead's unset keys take its host's lead default. */
   readonly launch: Readonly<Record<string, LaunchConfig>>;
+  readonly featureHints: FeatureHintsConfig;
   readonly paths: PathsConfig;
+}
+
+/** The OFF-HELPS check lines (src/cli/off-helps-check.ts, T4584): a feature off by default that would help the team now. */
+export interface FeatureHintsConfig {
+  /** The config keys whose OFF-HELPS line the lead dismissed for good, such as `open.idle.reopenForDueToday`. */
+  readonly dismiss: readonly string[];
 }

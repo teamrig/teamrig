@@ -86,6 +86,8 @@ export interface InLine {
      * keeps its arrival place ahead of later steps whatever the class turns say; left out for every other step.
      */
     readonly back?: boolean;
+    /** True for a step that will hold no share of the host as it starts (`teamrig queue --light`): it waits in a line of its own (T8427). */
+    readonly light?: boolean;
   };
 }
 
@@ -95,14 +97,17 @@ export function classOf(waiter: InLine['waiter'], rules: Pick<AdmissionRules, 'd
 }
 
 /**
- * The two lines of `pipeline` admission (T3286): small steps (`teamrig queue --small`, a lint or a spec run of a minute
+ * The lines of `pipeline` admission (T3286): small steps (`teamrig queue --small`, a lint or a spec run of a minute
  * or two) and the rest, the heavy steps and those that take the whole host. A small step waits only behind small ones,
- * so a long heavy line never holds a lint for hours.
+ * so a long heavy line never holds a lint for hours. A light step waits only for the host's CPU, behind light ones (T8427).
  */
-export type Lane = 'small' | 'heavy';
+export type Lane = 'small' | 'heavy' | 'light';
 
-/** The line a waiter waits in: small when its ticket says its step is not heavy; a ticket naming no request (an older kit's, or one with none) waits in the heavy line, as all did before T3286. */
+/** The line a waiter waits in: light when it will hold no share, so no other step waits behind it; small when its ticket says its step is not heavy; a ticket naming no request (an older kit's, or one with none) waits in the heavy line, as all did before T3286. */
 export function laneOf(waiter: InLine['waiter']): Lane {
+  if (waiter.light === true) {
+    return 'light';
+  }
   return waiter.request?.heavy === false ? 'small' : 'heavy';
 }
 
@@ -295,7 +300,8 @@ function passedOnShipSlot(before: readonly InLine[], mine: InLine['waiter'], run
  * and one waiting on the ship slot, with each slot-taking waiter behind it, by a step that does not take it
  * ({@link passedOnShipSlot}, T2727). The first waiter not passed is the one that may take its turn, and while it waits
  * on the lock or memory, it holds every later one of its lane back. A step that passes still waits on its own memory
- * gate. `serial` keeps one line and passes no one.
+ * gate. A light step holds no share, so it stands behind every light one ahead of it and no other. `serial` keeps one line,
+ * the light steps in theirs, and passes no one.
  */
 export function placeInLine<T extends InLine>(order: readonly T[], name: string, running: readonly RunningStep[], rules: AdmissionRules | undefined, now: number): Place<T> | undefined {
   const index = order.findIndex((ticket) => ticket.name === name);
@@ -303,11 +309,14 @@ export function placeInLine<T extends InLine>(order: readonly T[], name: string,
   if (mine === undefined) {
     return undefined;
   }
-  if (rules === undefined || rules.mode === 'serial') {
-    return { kind: 'inLine', ahead: order.slice(0, index) };
-  }
   const lane = laneOf(mine.waiter);
+  if (rules === undefined || rules.mode === 'serial') {
+    return { kind: 'inLine', ahead: order.slice(0, index).filter(({ waiter }) => (laneOf(waiter) === 'light') === (lane === 'light')) };
+  }
   const before = order.slice(0, index).filter(({ waiter }) => laneOf(waiter) === lane);
+  if (lane === 'light') {
+    return { kind: 'inLine', ahead: before };
+  }
   const cap = lane === 'small' ? 0 : rules.perSessionRunning;
   const runs = (session: string): number => running.filter((step) => !step.small && step.session === session).length;
   const capped = (session: string): boolean => cap > 0 && runs(session) >= cap;

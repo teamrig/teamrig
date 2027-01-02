@@ -18,10 +18,9 @@ import { RestoreArchive, restoreArchiveDir } from "../../restore/archive.js";
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from "../../restore/registry.js";
 import { isUnsupported } from "../../ports/host/index.js";
 import { checkRestore, previewRestore, runRestore } from "../../restore/run.js";
-import { noRoomText } from "../../sessions/headroom.js";
 import { onePositional, requiredFlag, UsageError } from "../args.js";
 import { EXIT, RefusedError } from "../runtime.js";
-import { admitBusyText, admitTab, dropTabHold } from "../headroom.js";
+import { admitTab, dropTabHold, notAdmittedText } from "../headroom.js";
 import { cacheBinOf, childEnvOf, hostPortsById, launcherOf, modeVariablesOf, NO_TRANSCRIPTS_FOLDER, tabOpenerOf } from "../host.js";
 import { liveRunOf } from "../live-run.js";
 import { hostSessionRunOf } from "../session-process.js";
@@ -97,13 +96,9 @@ async function reopen(runtime, teams, tab, terminal) {
         return openRestoredTab(runtime, tab, terminal);
     }
     const { kit, config, roster } = gate;
-    const what = `reopen ${tab.title}`;
-    const admission = await admitTab(runtime, kit.paths, config, roster.ids, { session: tab.team?.session ?? tab.title, anyRoom: tab.team?.isLead === true });
-    if (admission.kind === 'no-room') {
-        return { kind: 'no-room', why: noRoomText(what, admission.headroom) };
-    }
-    if (admission.kind === 'busy') {
-        return { kind: 'no-room', why: admitBusyText(what) };
+    const admission = await admitTab(runtime, kit.paths, config, roster.ids, { session: tab.team?.session ?? tab.title, anyRoom: tab.team?.isLead === true, byPerson: false });
+    if (admission.kind !== 'admitted') {
+        return { kind: 'no-room', why: notAdmittedText(`reopen ${tab.title}`, admission) };
     }
     const outcome = await openRestoredTab(runtime, tab, terminal).catch(async (error) => {
         await dropTabHold(runtime, kit.paths, config, admission.holdId);

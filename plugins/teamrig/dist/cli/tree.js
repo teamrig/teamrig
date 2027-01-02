@@ -39,6 +39,10 @@ export function skillOwnersElsewhere(loaded, paths) {
     const shares = ([other, { kit }]) => other !== paths.team && tree.sameTree(other, paths.team) && resolve(kit.paths.skills) === resolve(paths.skills);
     return new Set([...teams].filter(shares).flatMap(([, { config }]) => config.sessions));
 }
+/** The configs of the other teams in the team's tree; a team on its own, or one the tree does not hold, has none. */
+export function otherTeamConfigs({ tree, teams }, team) {
+    return [...teams].filter(([other]) => other !== team && tree.sameTree(other, team)).map(([, { config }]) => config);
+}
 /**
  * The parent team's lead, who approves the team's lead's own work (T1140); undefined for a root team, read without the
  * tree, or for a team whose parent has no config, which `doctor` names.

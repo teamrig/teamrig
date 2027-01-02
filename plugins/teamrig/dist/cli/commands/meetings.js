@@ -438,7 +438,7 @@ async function deliver(runtime, mk, meeting, posted) {
     try {
         const project = await sessionProjectOf(runtime, mk.config, id, undefined, mk.from);
         // The meeting's own tab takes the focus, as focusTab gives it to a running one above (T2510).
-        const opened = await openSession(runtime, mk.kit, mk.config, mk.roster, { team: mk.kit.paths.team, id, project, terminal: terminalOf(mk.config, id), asked: false, focus: 'take', urgent: [ask] });
+        const opened = await openSession(runtime, mk.kit, mk.config, mk.roster, { team: mk.kit.paths.team, id, project, terminal: terminalOf(mk.config, id), asked: false, attended: true, focus: 'take', urgent: [ask] });
         if (opened.kind === 'opened') {
             return [`${opened.line}; its first prompt opens the meeting`];
         }

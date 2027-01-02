@@ -25,8 +25,9 @@ export const ENV = {
    */
   stepStatus: 'TEAMRIG_STEP_STATUS',
   /**
-   * How many processes a queued step should run at once, set for the processes it starts when it was let in on a host
-   * with few idle cores (`CpuFit`); a runner that starts a worker per core reads it. Unset on an idle host.
+   * How many processes a queued step should run at once (`CpuFit`), set for the processes it starts: the idle cores for
+   * one let in on a host with few, and for a heavy step never more than `host.cpuMaxPct` of the cores. A runner that
+   * starts a worker per core reads it. Unset for a small step on an idle host, and where the ceiling limits nothing.
    */
   cpuWorkers: 'TEAMRIG_CPU_WORKERS',
   /** The session `teamrig launch` runs Claude Code for: it starts Claude Code again after an automatic restart. */
@@ -320,6 +321,8 @@ export interface TeamPaths {
   readonly sessions: string;
   /** What each session's tab shows and what it asks the user, `<id>.json` each, for the needs-you band (src/tabs/need.ts). */
   readonly tabs: string;
+  /** Written whenever a tab's ask begins, changes or ends, and at no other change of a tab, for a reader that watches for asks (src/tabs/need.ts). */
+  readonly tabAsks: string;
   /** Each asking tab's ask the OS notification told of, so one tab of the team sends it (src/tabs/needs-you.ts). */
   readonly needsYouSent: string;
   /** Held while a tab marks the asks it sends the OS notification of. */
@@ -484,6 +487,7 @@ export function teamPaths(kitHome: string, team: string, hostSkills: string | un
     turnLog: join(state, 'turn-log'),
     sessions: join(state, 'sessions'),
     tabs: join(state, 'tabs'),
+    tabAsks: join(state, 'tab-asks.stamp'),
     needsYouSent: join(state, 'needs-you-sent.json'),
     needsYouLock: join(state, 'needs-you.lock'),
     promptHoldsPaged: join(state, 'prompt-holds-paged.json'),

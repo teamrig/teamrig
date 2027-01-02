@@ -41,6 +41,8 @@ import {
   isPullEnqueue,
   isPullMerge,
   isIssueTransfer,
+  discussionCreateFields,
+  isDiscussionCreate,
   isPullStandRead,
   isPullCompareRead,
   isCommitRead,
@@ -65,7 +67,7 @@ import { MENTION_PAGE_SIZE } from '../issues/scan-caps.ts';
 import { nodesOf } from '../adapters/connectors/github/issues.ts';
 import { FAKE_VIEWER } from './fake-issue-host.ts';
 import type { PullMark } from '../issues/thread-read.ts';
-import { BRANCH_PULLS_QUERY, HEAD_VARIABLES, ISSUE_FIELDS_QUERY, ISSUE_LINKS_QUERY, ISSUE_PAGE_SIZE, LIST_QUERIES, OPEN_PULLS_QUERY, PULL_PAGE_SIZE, PULL_REQUESTS_QUERY, RAW_FIELD, TIMELINE_EVENTS } from '../adapters/connectors/github/queries.ts';
+import { BRANCH_PULLS_QUERY, DISCUSSION_CATEGORIES_QUERY, HEAD_VARIABLES, ISSUE_FIELDS_QUERY, ISSUE_LINKS_QUERY, ISSUE_PAGE_SIZE, LIST_QUERIES, OPEN_PULLS_QUERY, PULL_PAGE_SIZE, PULL_REQUESTS_QUERY, RAW_FIELD, TIMELINE_EVENTS } from '../adapters/connectors/github/queries.ts';
 
 /** A security advisory as FakeGh.holdsAdvisories keeps it: its id, state, summary and who collaborates on it. */
 export interface FakeAdvisory {
@@ -653,6 +655,37 @@ export class FakeGh implements GhRunner {
     return this;
   }
 
+  /** By repository: the names of its discussion categories; one a test gave none has its discussions turned off. */
+  private readonly forums = new Map<string, readonly string[]>();
+  private discussionsOpened = 0;
+
+  /** From now on, `repo` is there with its discussions on, in these categories, their node ids `DIC_kw1` and up. */
+  hasDiscussions(repo: string, categories: readonly string[]): this {
+    this.forums.set(repo, categories);
+    this.issues.set(repo, this.issues.get(repo) ?? []);
+    return this;
+  }
+
+  /** The answer to the category read (the adapter's queries.ts DISCUSSION_CATEGORIES_QUERY). */
+  private discussionsRead(repo: string): GhResult {
+    const names = this.forums.get(repo);
+    const nodes = (names ?? []).map((name, index) => ({ id: `DIC_kw${index + 1}`, name }));
+    const repository = { id: repoNodeId(repo), hasDiscussionsEnabled: names !== undefined, discussionCategories: { nodes } };
+    return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ data: { repository } }), stderr: '' };
+  }
+
+  /** The answer to a discussion's opening (gh.ts DISCUSSION_MUTATION), numbered from 1, in the repository its node id names. */
+  private discussionAnswer(call: GhCall): GhResult {
+    const id = discussionCreateFields(call.input)?.repo;
+    const repo = [...this.forums.keys()].find((name) => repoNodeId(name) === id);
+    if (repo === undefined) {
+      return { end: { kind: 'exited', code: 1 }, stdout: '', stderr: 'gh: Could not resolve to a node with the global id\n' };
+    }
+    this.discussionsOpened += 1;
+    const number = this.discussionsOpened;
+    return { end: { kind: 'exited', code: 0 }, stdout: JSON.stringify({ data: { createDiscussion: { discussion: { number, url: `https://github.com/${repo}/discussions/${number}` } } } }), stderr: '' };
+  }
+
   /** Repositories renamed or moved: each former name, in lowercase, to the name it answers under now. */
   private readonly moves = new Map<string, string>();
 
@@ -1031,6 +1064,9 @@ export class FakeGh implements GhRunner {
     if (isIssueTransfer(request.args)) {
       return this.writeFailure ?? this.transferAnswer(request.args);
     }
+    if (isDiscussionCreate(request)) {
+      return this.writeFailure ?? this.discussionAnswer(request);
+    }
     if (isSubIssueRemove(request.args)) {
       return this.writeFailure ?? this.unlink(request.args);
     }
@@ -1052,6 +1088,9 @@ export class FakeGh implements GhRunner {
     const pulls = this.pulls.get(repo);
     if (issues === undefined && pulls === undefined) {
       return notVisible(repo);
+    }
+    if (query === DISCUSSION_CATEGORIES_QUERY) {
+      return this.discussionsRead(repo);
     }
     if (query === ISSUE_FIELDS_QUERY) {
       return this.fieldsRead(repo);

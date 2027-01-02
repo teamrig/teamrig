@@ -13,6 +13,7 @@ import { ASK_REFUSED_NOTE } from '../hooks/permission.ts';
 import { helperLaunchReminder } from '../rules/helper-default.ts';
 import type { Files } from '../core/files.ts';
 import { RefreshStore } from '../refresh/store.ts';
+import { FakeCpuCounters } from '../testing/fake-cpu-counters.ts';
 import { APP, CliHarness, contextOf, decisionOf, KIT, reasonOf, TEAM, TEAM_HOME, USER_HOME, type CliResult } from '../testing/cli-harness.ts';
 import { FaultyFiles, systemError } from '../testing/faulty-files.ts';
 import { MemoryTranscripts } from '../testing/memory-transcripts.ts';
@@ -527,3 +528,41 @@ describe("the Stop hook's work-order nudge under the daily budget stop (#922)", 
   });
 });
 
+describe('hook helper-gate on a full host (T8427)', () => {
+  const SAMPLES = join(KIT, 'host.lock.cpu-samples');
+  const stdin = JSON.stringify({ session_id: ALPHA_TAB, cwd: APP, transcript_path: ALPHA_TRANSCRIPT, ...AGENT });
+
+  async function launches(busyPct: number): Promise<{ readonly kit: CliHarness; readonly launch: () => Promise<CliResult> }> {
+    const kit = new CliHarness(TEAM);
+    await kit.run(['inbox', 'read', '--session', 'alpha'], { env: { CLAUDE_CODE_SESSION_ID: ALPHA_TAB } });
+    const cpu = new FakeCpuCounters(kit.clock, busyPct);
+    return { kit, launch: () => kit.run(['hook', 'helper-gate'], { stdin, cpu }) };
+  }
+
+  it('refuses a launch by the stored sample, sleeping never, and lets it go on an idle host', async () => {
+    for (const [busyPct, decision] of [[100, 'deny'], [0, undefined]] as const) {
+      const { kit, launch } = await launches(busyPct);
+      remindedOnly(await launch());
+      kit.clock.advance(15_000);
+      const second = await launch();
+      assert.equal(decisionOf(second), decision, `${busyPct}% busy`);
+      assert.equal(contextOf(second), helperLaunchReminder(1));
+      assert.deepEqual(kit.clock.sleeps, [], 'the guards share its time limit');
+      if (decision === 'deny') {
+        assert.equal(
+          reasonOf(second),
+          'host CPU 100% busy; nothing new starts over 95% (host.cpuMaxPct). Do this part in this session, or launch the helper once the host has room: teamrig pipeline shows what runs.',
+        );
+      }
+    }
+  });
+
+  it('lets a launch go with a damaged sample, leaving a sound one for the next', async () => {
+    const { kit, launch } = await launches(100);
+    await kit.files.write(SAMPLES, '{"v":1,"samples":[{"at":');
+    remindedOnly(await launch());
+    kit.clock.advance(15_000);
+    assert.equal(decisionOf(await launch()), 'deny');
+    assert.deepEqual(kit.clock.sleeps, []);
+  });
+});

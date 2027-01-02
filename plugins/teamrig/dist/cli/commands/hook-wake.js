@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { activeBurst, activeRush } from "../../budget/burst-record.js";
 import { parseLedger } from "../../delivery/ledger.js";
 import { liveRunsOf } from "../../delivery/detached-runs.js";
-import { deliveryPlaces, detachedDirOf } from "../../delivery/places.js";
+import { deliveryPlaces, detachedDirOf, hostLockOf } from "../../delivery/places.js";
 import { changedSincePoke, decideRushPoke, pokeMarkOf, queuedTasksOf, rushPokePrompt, rushPokeToast, stepRunningFor } from "../../wake/rush-poke.js";
 import { BurstLog } from "../../budget/burst-log.js";
 import { pathsIfKnown, sessionTranscriptsIfKnown } from "../host.js";
@@ -17,9 +17,9 @@ import { dayProbeClaimLine, dayProbePath } from "../../restore/day-probe.js";
 import { DayProbeStore } from "../../restore/day-probe-store.js";
 import { LOGIN_LOCK, loginHoldsDayStart, loginMarkerPath, loginRetryLine } from "../../restore/login.js";
 import { LoginStore } from "../../restore/login-store.js";
-import { apiRetryLine, claimApiRetry } from "../../restore/api-error.js";
+import { apiRetryLine, claimApiRetry, decideApiRetry } from "../../restore/api-error.js";
 import { PromptMarks, promptMarksDir } from "../../restore/prompt-marks.js";
-import { claimLimitResume, limitResumeLine } from "../../restore/limit-resume.js";
+import { claimLimitResume, decideLimitResume, limitResumeLine } from "../../restore/limit-resume.js";
 import { parseSnapshot, snapshotDirOf } from "../../budget/snapshot.js";
 import { isHostSessionId } from "../../core/host-session.js";
 import { RestoreRegistry, restoreLogPath, restoreSessionsDir } from "../../restore/registry.js";
@@ -55,6 +55,7 @@ import { wakeScopeOf } from "./hook-wake-scope.js";
 import { armParkedRestart, lookAtHeldRestart, parkedHere, rearmDeadRestart } from "./hook-restart.js";
 import { agedLogOf } from "../aged-logs.js";
 import { fileLockOf } from "../file-locks.js";
+import { heldWakesOf } from "../delivery-ports.js";
 import { dayStartFor } from "../day-schedule.js";
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
@@ -68,11 +69,13 @@ function answer(runtime, value) {
  * watches `also`: a tab stuck on an expired login, or whose day's moments wait for one, the login marker and the
  * credentials file, whose change is the next sign the login works; a tab waiting for another tab's day-start probe,
  * the probe's file (a release wakes it at once) and the login marker (the probe's turn failed). `asks` names the asks
- * folder apart, which the mod watches alone while a turn runs (`hook wake-lines`, #2768).
+ * folder apart, which the mod watches alone while a turn runs (`hook wake-lines`, #2768). `released` is the file
+ * written once the host has CPU for a held wake (`HeldWakes.releaseFileOf`), named in every answer: the mod asks once
+ * more whenever the list differs, so a file named only while held would start a process per hold.
  */
-function waitAnswer(scope, recheckAt, also = []) {
+function waitAnswer(scope, released, recheckAt, also = []) {
     const asks = asksFolderOf(scope.kit.paths.wakeAsks, scope.id);
-    return { kind: 'wait', watch: [scope.kit.paths.events, asks, ...also], asks, recheckAt };
+    return { kind: 'wait', watch: [scope.kit.paths.events, asks, released, ...also], asks, recheckAt };
 }
 function loginScopeOf(runtime, kitHome) {
     const marker = loginMarkerPath(kitHome);
@@ -246,6 +249,20 @@ async function pokeOf(runtime, scope, tasks, elsewhere, state, now) {
     const plannedAfter = unfinishedAfter(verdict.task.after, waitContext(tasks, new Date(now), zone, elsewhere))[0];
     return { kind: 'poke', rush, task: verdict.task, idleMs: verdict.idleMs, plannedAfter, lastTurnAt, mark: pokeMarkOf(seen) };
 }
+/** The gate of `scope`'s wake. Another start being admitted is over in a moment, so that answers a recheck now. */
+function wakeGateOf(runtime, scope, held) {
+    return async (urgency) => {
+        const start = await held.start(wakeOf(scope), urgency);
+        return start === 'go' ? undefined : { kind: 'wait', recheckAt: start === 'busy' ? runtime.clock.now() : null, watch: [] };
+    };
+}
+function wakeOf({ kit, id }) {
+    return { team: kit.paths.team, session: id };
+}
+/** The most urgent priority of `tasks`, `orElse` counting too: the priority of a wake with none. */
+function urgencyOf(tasks, orElse) {
+    return Math.min(orElse, ...tasks.map((task) => task.priority));
+}
 /** The earliest of the times given; null with none. */
 function earliest(...times) {
     const set = times.filter((time) => time !== undefined);
@@ -261,7 +278,7 @@ function earliest(...times) {
  * until the probe's reply or its recheck. The claim comes before the restart check in `decide`: a restart started in
  * the wake's place is the probe all the same, since the fresh session's first answered turn releases it.
  */
-async function momentsOf(runtime, scope, login, tasks, elsewhere, state, now) {
+async function momentsOf(runtime, scope, login, gate, tasks, elsewhere, state, now) {
     const { config, kit, roster, id, tab } = scope;
     const { dayStartUtc } = config.wake;
     const dayStart = await dayStartFor(runtime, { kit, config }, id, now);
@@ -307,14 +324,18 @@ async function momentsOf(runtime, scope, login, tasks, elsewhere, state, now) {
         const watch = input.login.kind === 'expired' ? loginWatchOf(login) : [];
         return { verdict: decision.verdict, state: { ...state, settled: decision.settled }, lastTurnAt, next, watch };
     }
-    const gate = await login.probe.claim(Math.max(...decision.verdict.moments.map((moment) => moment.at)), tab, now);
-    if (gate.kind === 'claim') {
-        await runtime.files.append(login.log, `${new Date(now).toISOString()} ${dayProbeClaimLine(`${kit.paths.team}/${id} (${tab})`, gate.why, gate.probe)}\n`);
+    const held = await gate(urgencyOf(decision.verdict.tasks, Number.POSITIVE_INFINITY));
+    if (held !== undefined) {
+        return { ...none, held };
     }
-    if (gate.kind === 'hold') {
+    const probe = await login.probe.claim(Math.max(...decision.verdict.moments.map((moment) => moment.at)), tab, now);
+    if (probe.kind === 'claim') {
+        await runtime.files.append(login.log, `${new Date(now).toISOString()} ${dayProbeClaimLine(`${kit.paths.team}/${id} (${tab})`, probe.why, probe.probe)}\n`);
+    }
+    if (probe.kind === 'hold') {
         // Decided again so the open moments stay unsettled: the wake decision settled them.
-        const held = decideDayStart({ ...input, login: { kind: 'probing', recheckAt: Math.min(now + DAY_PROBE_RECHECK_MS, gate.until) } });
-        return { verdict: held.verdict, state: { ...state, settled: held.settled }, lastTurnAt, next, watch: [login.probeFile, login.marker] };
+        const probing = decideDayStart({ ...input, login: { kind: 'probing', recheckAt: Math.min(now + DAY_PROBE_RECHECK_MS, probe.until) } });
+        return { verdict: probing.verdict, state: { ...state, settled: probing.settled }, lastTurnAt, next, watch: [login.probeFile, login.marker] };
     }
     return { verdict: decision.verdict, state: { ...state, pending: undefined, lastWakeAt: now, settled: decision.settled }, lastTurnAt, next, watch: [] };
 }
@@ -346,23 +367,44 @@ async function tabRateLimitsOf(runtime, scope) {
  * on a transient API error (src/restore/api-error.ts) is retried next, the same way, its retry counted in its restore
  * entry. A tab whose turn stopped on the plan's usage limit (src/restore/limit-resume.ts) is sent on once the limit
  * resets, and until then nothing else wakes it: any turn would fail on the same limit (T6892).
+ *
+ * Each of them asks the host's CPU ceiling first (`gate`), before its claim: a held retry keeps its count, and a held
+ * wake leaves its asks and its work new. With nothing to wake for, a hold left from before ends.
  */
-async function decide(runtime, scope, store, parked, login) {
+async function decide(runtime, scope, store, parked, login, held) {
     const { config, kit, id, tab } = scope;
     const { files, clock } = runtime;
     const lock = fileLockOf(runtime, store.lockOf(id), { ...config.lock, waitMs: 0 });
+    const gate = wakeGateOf(runtime, scope, held);
     return lock.run(async () => {
         const now = clock.now();
-        const retry = await login.store.claimRetry(tab, now, await credentialsAtOf(runtime, login));
+        const credentialsAt = await credentialsAtOf(runtime, login);
+        let retry = await login.store.retryOf(tab, now, credentialsAt);
+        if (retry.kind === 'retry') {
+            const full = await gate(HELD_PRIORITY);
+            if (full !== undefined) {
+                return { ...full, watch: loginWatchOf(login) };
+            }
+            retry = await login.store.claimRetry(tab, now, credentialsAt);
+        }
         if (retry.kind === 'retry') {
             return { kind: 'login', why: retry.why, failAt: retry.failAt };
         }
         const registry = new RestoreRegistry(files, restoreSessionsDir(kit.paths.kitHome));
+        const apiFull = decideApiRetry(await registry.read(tab), now).kind === 'retry' ? await gate(HELD_PRIORITY) : undefined;
+        if (apiFull !== undefined) {
+            return apiFull;
+        }
         const api = await claimApiRetry(registry, tab, now);
         if (api.kind === 'retry') {
             return { kind: 'api', retry: { code: api.code, failAt: api.failedAt, n: api.n } };
         }
-        const limit = await claimLimitResume(registry, tab, await tabRateLimitsOf(runtime, scope), now);
+        const limits = await tabRateLimitsOf(runtime, scope);
+        const limitFull = decideLimitResume(await registry.read(tab), limits, now).kind === 'resume' ? await gate(HELD_PRIORITY) : undefined;
+        if (limitFull !== undefined) {
+            return limitFull;
+        }
+        const limit = await claimLimitResume(registry, tab, limits, now);
         if (limit.kind === 'resume') {
             return { kind: 'limit', resume: { code: limit.code, failAt: limit.failedAt, resetAt: limit.resetAt } };
         }
@@ -393,6 +435,14 @@ async function decide(runtime, scope, store, parked, login) {
             pileUp: pileUpOf(config.wake),
         });
         const handed = decision.verdict.kind === 'wake' || asked.kind === 'wake';
+        if (handed) {
+            // An urgent line is its sender's word that it cannot wait, so it goes as p0 work does.
+            const full = await gate(urgencyOf(decision.verdict.kind === 'wake' ? decision.verdict.tasks : [], asked.kind === 'wake' ? HELD_PRIORITY : Number.POSITIVE_INFINITY));
+            if (full !== undefined) {
+                await asks.remove(id, found.spent);
+                return full;
+            }
+        }
         const started = handed && parked !== undefined && (await parked.arm());
         await asks.remove(id, asked.kind === 'wake' && !started ? found.taken : found.spent);
         if (started) {
@@ -402,7 +452,11 @@ async function decide(runtime, scope, store, parked, login) {
             await store.write(id, decision.state);
             return { kind: 'handed', tasks: decision.verdict.kind === 'wake' ? decision.verdict.tasks : [], asks: asked.kind === 'wake' ? asked.asks : [] };
         }
-        const day = await momentsOf(runtime, scope, login, tasks, elsewhere, decision.state, now);
+        const day = await momentsOf(runtime, scope, login, gate, tasks, elsewhere, decision.state, now);
+        if (day.held !== undefined) {
+            await store.write(id, day.state);
+            return day.held;
+        }
         if (day.verdict.kind === 'wake' && parked !== undefined && (await parked.arm())) {
             return { kind: 'fresh' };
         }
@@ -411,6 +465,11 @@ async function decide(runtime, scope, store, parked, login) {
             return { kind: 'moments', moments: day.verdict.moments, tasks: day.verdict.tasks, lastTurnAt: day.lastTurnAt };
         }
         const poke = await pokeOf(runtime, scope, tasks, elsewhere, day.state, now);
+        const pokeFull = poke.kind === 'poke' ? await gate(poke.task.priority) : undefined;
+        if (pokeFull !== undefined) {
+            await store.write(id, day.state);
+            return pokeFull;
+        }
         if (poke.kind === 'poke' && parked !== undefined && (await parked.arm())) {
             await store.write(id, day.state);
             return { kind: 'fresh' };
@@ -419,6 +478,7 @@ async function decide(runtime, scope, store, parked, login) {
         if (poke.kind === 'poke') {
             return poke;
         }
+        await held.drop(wakeOf(scope));
         const look = await parked?.look();
         if (look?.kind === 'over' && (await parked?.arm()) === true) {
             return { kind: 'fresh' };
@@ -486,14 +546,16 @@ export async function idlePassOfScope(runtime, origin) {
  */
 export async function wakeAnswerOf(runtime, scope, cwd) {
     const { kit, config, id, tab } = scope;
+    const held = heldWakesOf(runtime, hostLockOf(config.delivery.queue, kit.paths), config);
+    const released = held.releaseFileOf(wakeOf(scope));
     if (await meetingHoldsWake(runtime, scope)) {
-        return waitAnswer(scope, null);
+        return waitAnswer(scope, released, null);
     }
     const restarts = new RefreshStore(runtime.files, kit.paths);
     const rearm = { team: kit.paths.team, id, tab, refresh: { enabled: config.refresh.enabled, autoRestart: autoRestartOf(config, id) }, cwd };
     const hold = await restartHoldOf(runtime, restarts, rearm);
     if (hold.kind === 'held') {
-        return waitAnswer(scope, runtime.clock.now() + RESTART_RECHECK_MS);
+        return waitAnswer(scope, released, runtime.clock.now() + RESTART_RECHECK_MS);
     }
     const through = hold.kind === 'through' ? hold.at : undefined;
     const record = await parkedHere(restarts, rearm);
@@ -507,19 +569,19 @@ export async function wakeAnswerOf(runtime, scope, cwd) {
     const login = loginScopeOf(runtime, kit.paths.kitHome);
     let verdict;
     try {
-        verdict = await decide(runtime, scope, store, parked, login);
+        verdict = await decide(runtime, scope, store, parked, login, held);
     }
     catch (error) {
         if (error instanceof LockBusyError) {
-            return waitAnswer(scope, runtime.clock.now());
+            return waitAnswer(scope, released, runtime.clock.now());
         }
         throw error;
     }
     if (verdict.kind === 'wait') {
-        return waitAnswer(scope, verdict.recheckAt, verdict.watch);
+        return waitAnswer(scope, released, verdict.recheckAt, verdict.watch);
     }
     if (verdict.kind === 'fresh') {
-        return waitAnswer(scope, runtime.clock.now() + RESTART_RECHECK_MS);
+        return waitAnswer(scope, released, runtime.clock.now() + RESTART_RECHECK_MS);
     }
     const now = runtime.clock.now();
     const last = verdict.kind === 'moments' || verdict.kind === 'poke' ? verdict.lastTurnAt : await sessionTranscriptsIfKnown(runtime)?.lastWriteOf([tab]);

@@ -10,6 +10,9 @@ import { noPositionals, UsageError } from "../args.js";
 import { resolveKitHome } from "../../core/home.js";
 import { LastTypedStore } from "../../sessions/last-typed.js";
 import { foundTeamOf, lookForTeam, openKit, requireConfig, rosterOf, sessionIdOf } from "../kit.js";
+import { cpuShortText } from "../../sessions/headroom.js";
+import { runBy } from "../agent-run.js";
+import { cpuHoldOf } from "../headroom.js";
 import { EXIT, RefusedError } from "../runtime.js";
 import { startCliUiGuard, uiEndText } from "../ui-guard.js";
 import { startUiIdleTicker } from "../ui-idle-ticker.js";
@@ -243,13 +246,35 @@ async function openUiTab(runtime, kit, start, session, terminal) {
  */
 export const UI_NOWHERE = 'REFUSED the UI has nowhere to show: this run has no terminal a person types in, and nothing opened beside the session or in a window; run teamrig ui in a terminal, or set open.terminal to one that opens a window';
 /**
+ * Whether the UI may open a window, split or tab on this host now: an agent's run is refused while the CPU is full, a
+ * person's goes on with a warning. The UI in the terminal a person types in starts no window, so nothing asks there.
+ */
+async function windowMayOpen(runtime, config, kit, mode) {
+    if (mode === 'terminal' && runtime.interactive) {
+        return true;
+    }
+    const hold = await cpuHoldOf(runtime, kit.paths, config);
+    if (hold === undefined) {
+        return true;
+    }
+    if (runBy(runtime).kind === 'person') {
+        runtime.out.stderr(`WARN the UI opens on a full host: ${hold}`);
+        return true;
+    }
+    runtime.out.stderr(`REFUSED ${cpuShortText('open the UI', hold)}`);
+    return false;
+}
+/**
  * Where the UI shows. A window is opened first for `window` and `both`; `window` is done once its UI starts. The
  * terminal half then shows here when this run has a terminal a person types in; else beside the session: a split of
  * its tmux pane, or a new tab of its Windows Terminal window, whose split would be of the focused tab (T5831); else in a window when none was tried yet, saying so. With no terminal here, a run where nothing opened is
  * `refused` (`UI_NOWHERE`), and `both` whose window opened is done with it. A window or split that opened with no UI
- * starting in it ends the run as `failed`.
+ * starting in it ends the run as `failed`. On a full host an agent's run opens none ({@link windowMayOpen}).
  */
 async function placeUi(runtime, config, kit, mode, start, session) {
+    if (!(await windowMayOpen(runtime, config, kit, mode))) {
+        return 'refused';
+    }
     let windowOpened = false;
     if (mode !== 'terminal') {
         const otherwise = runtime.interactive ? 'the UI shows in this terminal' : 'the UI shows beside the session';

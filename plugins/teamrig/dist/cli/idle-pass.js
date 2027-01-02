@@ -6,7 +6,6 @@ import { parkRulesOf } from "../register/park.js";
 import { isActive } from "../register/stats.js";
 import { TaskTree } from "../register/tree.js";
 import { waitingOnYouText } from "../register/views.js";
-import { noRoomText } from "../sessions/headroom.js";
 import { awayVerdict, reopenVerdict } from "../sessions/idle.js";
 import { closedOf, SessionLog } from "../sessions/log.js";
 import { urgentLinesText } from "../wake/asks.js";
@@ -14,7 +13,7 @@ import { byUrgency, clearedWaitWakes, COLD_WAKE_W, effectivePriority, HELD_PRIOR
 import { restExemptionOf } from "../wake/exempt.js";
 import { budgetFactsOf } from "./commands/hook-budget.js";
 import { dayStartFor } from "./day-schedule.js";
-import { headroomOf } from "./headroom.js";
+import { noRoomNow } from "./headroom.js";
 import { closableText, idleFactsOf, idleVerdictOf } from "./idle-check.js";
 import { RefusedError } from "./runtime.js";
 import { installStateOf, settleWaitText } from "./settled-install.js";
@@ -255,8 +254,7 @@ export async function reopenHoldOf(runtime, kit, config, roster, project, id) {
     if (install.kind === 'unsettled') {
         return settleWaitText(install.why);
     }
-    const room = await headroomOf(runtime, kit.paths, config, roster.ids);
-    return room.short.length === 0 ? undefined : noRoomText(`reopen ${roster.nameOf(id) ?? id}`, room);
+    return noRoomNow(runtime, kit.paths, config, roster.ids, `reopen ${roster.nameOf(id) ?? id}`);
 }
 function idsText(tasks) {
     return tasks.map((task) => task.id).join(', ');

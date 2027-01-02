@@ -13,6 +13,7 @@ import { inputsStep } from "./install-inputs.js";
 import { autoModeStep } from "./install-automode.js";
 import { denyLinesStep } from "./install-deny-lines.js";
 import { gitHooksStep } from "./install-git-hooks.js";
+import { pluginUpdatesStep } from "./install-plugin-updates.js";
 import { restoreStep } from "./install-restore.js";
 import { sandboxLinesStep } from "./install-sandbox-lines.js";
 import { selfCheckStep } from "./install-self-check.js";
@@ -35,7 +36,8 @@ import { hostSetup } from "./setup-hosts.js";
  * where passing them at start costs the session a feature (install-sandbox-lines.ts), then the switch in
  * each that leaves the tab's title to teamrig (install-tab-title.ts), then the logon check and shortcut that restore the sessions after a
  * crash or reboot, once for the machine (install-restore.ts), then the inputs a person chooses or holds: kit
- * auto-update, the team's repository keys and owner key (install-inputs.ts), then the self-check, which reads back the
+ * auto-update, the team's repository keys and owner key (install-inputs.ts), then each AI CLI's own update of teamrig's marketplace, on
+ * unless the person chose otherwise (install-plugin-updates.ts), then the self-check, which reads back the
  * kit home, the user's PATH and teamrig in each AI CLI and fails the install on each part missing
  * (install-self-check.ts), and last the hand-off: the problems the
  * install's own checks still find, then, numbered, what its person does by hand in each AI CLI, a new terminal and
@@ -95,6 +97,7 @@ async function installSteps(args, runtime, source, mode) {
         onKit('tab title', () => tabTitleStep(runtime, hosts, write)),
         onKit('restore', () => restoreStep(runtime, write)),
         onKit('inputs', () => inputsStep(runtime, mode)),
+        onKit('plugin updates', () => pluginUpdatesStep(runtime, hosts, write)),
         onKit('self-check', () => selfCheckStep(runtime, hosts, write, args.common.get('team'))),
         onKit('hand-off', () => handOffStep(runtime, hosts, write)),
     ];

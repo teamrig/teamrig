@@ -32,6 +32,8 @@ const GATED_KEYS = new Map([
     ['alerts', 'permissions'],
     // The host lock every team shares, its memory gate and admission order, and the memory a new session may take.
     ['delivery.queue', 'resource changes'],
+    // How much of the host's CPU may be used before nothing new starts on it.
+    ['host', 'resource changes'],
     ['open.headroom', 'resource changes'],
     ['open.idle', 'resource changes'],
     // The sandbox and approval each session starts under: a looser one widens what the session may do (T6012).

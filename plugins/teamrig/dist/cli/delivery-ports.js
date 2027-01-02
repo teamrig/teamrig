@@ -1,9 +1,12 @@
 import { resolveReset } from "../budget/pace.js";
 import { weekUseAt } from "../budget/snapshot.js";
 import { readFolderWeek } from "../budget/week-summary.js";
+import { AdmitFile, admitFileOf } from "../delivery/admit-file.js";
+import { CpuCeiling } from "../delivery/cpu-ceiling.js";
 import { CpuGate } from "../delivery/cpu.js";
 import { FollowWaits } from "../delivery/follow-waits.js";
 import { FREEZES_LOCK_TTL_MS } from "../delivery/freeze-store.js";
+import { HeldWakes } from "../delivery/held-wakes.js";
 import { HostLock } from "../delivery/host-lock.js";
 import { MemoryGate } from "../delivery/memory-gate.js";
 import { PIPELINE_FREEZES_LOCK_TTL_MS } from "../delivery/pipeline-freezes.js";
@@ -16,6 +19,21 @@ const MINUTE_MS = 60_000;
 export function logLineOf(runtime, zone) {
     return (text) => runtime.out.stdout(`${zone.second(new Date(runtime.clock.now()))} ${text}`);
 }
+/** The host's CPU ceiling (`host.cpuMaxPct`), its files beside the host lock at `lockPath`, which every team on the host shares. */
+export function cpuCeilingOf(runtime, lockPath, { host }) {
+    return new CpuCeiling(lockPath, host.cpuMaxPct, { cpu: runtime.cpu, files: runtime.files, clock: runtime.clock, sleep: runtime.sleep });
+}
+/** The wakes held while the host at `lockPath` has no CPU room ({@link cpuCeilingOf}). */
+export function heldWakesOf(runtime, lockPath, room) {
+    const { files, clock, pid } = runtime;
+    return new HeldWakes(lockPath, {
+        files,
+        clock,
+        ceiling: cpuCeilingOf(runtime, lockPath, room),
+        admit: new AdmitFile(admitFileOf(lockPath), { files, clock, pid, alive: (other) => runtime.sessionProcesses.alive(other) }),
+        newId: () => runtime.newId(),
+    });
+}
 /**
  * The host lock at `path`, held by this process for `delivery.queue.lockTtlMinutes`; a holder whose process ended is
  * stale. Every step that takes it or shares the host passes its memory gate first: free memory over
@@ -24,18 +42,20 @@ export function logLineOf(runtime, zone) {
  * lock (`tabHoldsDir(path)`, written by `open`) holding their MB of both. Its line is ordered by the rules `admission`
  * gives at each look ({@link teamAdmissionOf}); a heavy step joins another
  * heavy one only while `delivery.queue.heavyIdleCpuPct` of the host's CPU is idle, and a step of one of
- * `delivery.queue.allCoreKinds` never another such step, while any other step waits, at most
- * `delivery.queue.cpuWaitMinutes`, for `delivery.queue.busyIdleCpuPct` of it. A waiter's ticket says what it waits
+ * `delivery.queue.allCoreKinds` never another such step; no step starts while more than `host.cpuMaxPct` of the CPU is
+ * used ({@link cpuCeilingOf}). A waiter's ticket says what it waits
  * on with the times on `zone`'s clock. A step that waits in line reads its request again from `requests`, when given
  * (T4082): a command that queues a step passes its team's (`teamRequestsOf`), one that only reads the line none.
  */
-export function hostLockOf(runtime, path, queue, headroom, admission, zone, requests) {
+export function hostLockOf(runtime, path, queue, room, admission, zone, requests) {
     const tabs = new TabHolds(tabHoldsDir(path), runtime);
-    const memory = new MemoryGate(runtime.memory, runtime.sleep, { floorMb: queue.memoryFloorMb, heavyReserveMb: queue.heavyReserveMb, commitMaxPct: headroom.commitMaxPct }, () => tabs.live());
+    const memory = new MemoryGate(runtime.memory, runtime.sleep, { floorMb: queue.memoryFloorMb, heavyReserveMb: queue.heavyReserveMb, commitMaxPct: room.open.headroom.commitMaxPct }, () => tabs.live());
     const cpu = new CpuGate(runtime.cpu, runtime.sleep, queue);
     return lockAt(runtime, path, queue.lockTtlMinutes * MINUTE_MS, zone, {
         memory,
         cpu,
+        ceiling: cpuCeilingOf(runtime, path, room),
+        heldWakes: heldWakesOf(runtime, path, room),
         admission,
         ...(requests === undefined ? {} : { requests }),
         ...(runtime.ticketReads === undefined ? {} : { ticketReads: runtime.ticketReads }),

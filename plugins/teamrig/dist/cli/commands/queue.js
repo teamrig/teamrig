@@ -31,7 +31,7 @@ import { afterRunOf, afterRunRefusal, refuseUnknownRun } from "./queue-after-run
 import { DISPATCH_SWITCH, dispatch } from "./queue-dispatch.js";
 import { teamLineLeaver } from "./queue-line-leaver.js";
 import { teamLineSampler } from "./queue-line-sampler.js";
-import { stepGuardRefusal } from "./queue-step-guards.js";
+import { stepGuardRefusal, stepGuardRefusalNow } from "./queue-step-guards.js";
 import { ENV } from "../../core/home.js";
 import { BLOCKER_PRIORITY_ID, TASK_ID } from "../../register/model.js";
 import { JsonlEventLog } from "../../register/store.js";
@@ -623,7 +623,7 @@ export async function queue(args, runtime) {
     const maxRunMinutes = maxRunMinutesOf(args, delivery.queue, small);
     const places = deliveryPlaces(delivery, kit.paths);
     const requests = teamRequestsOf(runtime.files, kit.paths, config.priorities, burstRushOf(runtime.files, kit.paths.bursts, runtime.clock));
-    const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), zone, requests);
+    const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone, requests);
     const parent = await parentLockOf(runtime, lock, say);
     const session = await sessionOf(args, runtime, kit, await rosterOf(runtime, kit, config), parent);
     const gate = { cutoffUtc: delivery.schedule.queueCutoffUtc, pipelineFreezes: places.pipelineFreezes, kind: request.kind, zone, shipTool: shipToolCheckOf(runtime, kit, config, words, request.kind, detachedId !== undefined) };
@@ -685,7 +685,8 @@ export async function queue(args, runtime) {
             throw new RefusedError(await recordRefusalAlways(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: `a teamrig guard refused its line: ${guarded}` }));
         }
         const need = await needOf(runtime, places.ledger, { session, what, kind: request.kind, small, ...(declaredMb === undefined ? {} : { declaredMb }) }, delivery.queue);
-        const waiting = small ? 'waiting to share the host' : 'waiting for the host lock';
+        const weight = light ? 'light' : small ? 'small' : 'heavy';
+        const waiting = { light: 'waiting to start', small: 'waiting to share the host', heavy: 'waiting for the host lock' }[weight];
         const arrivedAt = firstArrival ?? runtime.clock.now();
         const stopped = async () => {
             const ended = endedText(watching);
@@ -702,7 +703,7 @@ export async function queue(args, runtime) {
         const own = line.task === undefined ? undefined : (await register.read()).state.tasks.get(line.task);
         const follows = followsOf(afterFlag, request.kind, own, delivery.queue.waitOnAfter);
         if (follows.length > 0) {
-            const followed = await unlessStopped(watching.stop, waitForFollows(followWaitsOf(runtime, places.hostLock), runtime, { session, purpose: `heavy: ${what}`, follows, arrivedAt: new Date(arrivedAt).toISOString(), pollMs: delivery.wait.pollSeconds * 1_000, alertAfterMs: delivery.queue.afterAlertMinutes * MINUTE_MS }, {
+            const followed = await unlessStopped(watching.stop, waitForFollows(followWaitsOf(runtime, places.hostLock), runtime, { session, purpose: `heavy: ${what}`, follows, arrivedAt: new Date(arrivedAt).toISOString(), pollMs: delivery.wait.pollSeconds * 1_000, alertAfterMs: delivery.queue.afterAlertMinutes * MINUTE_MS, ...(detachedId === undefined ? {} : { run: detachedId }) }, {
                 look: followLookOf({ files: runtime.files, register, ledger: places.ledger, merges: places.merges, team: kit.paths.team }, line.task, follows),
                 onWait: (told) => {
                     waits.tell(told);
@@ -725,14 +726,13 @@ export async function queue(args, runtime) {
                 return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'withdrawn', reason: `withdrawn while it waited on the tasks it follows (teamrig withdraw): ${what} did not run` });
             }
         }
-        const takeAway = async () => ({ kind: 'taken', lock: await lock.startAway(session, `light: ${what}`, { reserveMb: need.reserveMb, request: line }) });
-        const take = () => light ? takeAway() : unlessStopped(watching.stop, lock.acquire(session, 
+        const take = () => unlessStopped(watching.stop, lock.acquire(session, 
         // The purpose is what withdraw's list and other steps' wait lines show, so it names the step's real weight (#1511).
-        `${small ? 'small' : 'heavy'}: ${what}`, delivery.queue.waitMinutes * MINUTE_MS, delivery.wait.pollSeconds * 1_000, (holder, ahead, arrivedAfter) => {
+        `${weight}: ${what}`, delivery.queue.waitMinutes * MINUTE_MS, delivery.wait.pollSeconds * 1_000, (holder, ahead, arrivedAfter) => {
             const text = `${waiting}: ${waitText(holder, ahead, zone, arrivedAfter)}`;
             waits.tell({ cause: causeOfLockWait(holder), text });
             say(text);
-        }, { need, request: line, exclusive, arrivedAt, maxRunMinutes, outlastRunning: true, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }), ...(detachedId === undefined ? {} : { run: detachedId }) }, watching.stop));
+        }, { need, request: line, exclusive, ...(light ? { light } : {}), arrivedAt, maxRunMinutes, outlastRunning: true, ...(gate.cutoffUtc === undefined ? {} : { cutoffUtc: gate.cutoffUtc }), ...(detachedId === undefined ? {} : { run: detachedId }) }, watching.stop));
         const start = await takeToStart(runtime, gate, lock, take, say);
         if (start.kind !== 'took') {
             await refuseAdopted(reporting);
@@ -758,6 +758,14 @@ export async function queue(args, runtime) {
             await refuseAdopted(reporting);
             if (start.refusal !== undefined) {
                 return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: start.refusal });
+            }
+            // The wait may have been long: what was checked before it is checked again, right before the step runs (T8427).
+            if (waitedMs > 0) {
+                await refuseStaleInstall(runtime, request.kind, folder, say);
+                const nowGuarded = detachedId === undefined ? undefined : await stepGuardRefusalNow(runtime, kit, words);
+                if (nowGuarded !== undefined) {
+                    return await refuseWaited(runtime, places.ledger, waits, { ...owner, what, outcome: 'refused', reason: `a teamrig guard refused its line: ${nowGuarded}` });
+                }
             }
             const sharing = sharingText(need.reserveMb, taking);
             if (sharing !== undefined) {

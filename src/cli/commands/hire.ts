@@ -14,13 +14,12 @@ import { hirerProblem, planHire, type HirePlan, type HireRequest } from '../../h
 import type { ProofState } from '../../owner-proof/state.ts';
 import type { ResumeVerdict } from '../../hiring/rehire.ts';
 import type { TimeZone } from '../../core/zone.ts';
-import { noRoomText } from '../../sessions/headroom.ts';
 import { homeCloseOf, SessionLog } from '../../sessions/log.ts';
 import { refuseUnlessPerson } from '../agent-run.ts';
 import { onePositional, requiredFlag, UsageError, type Flags, type ParsedArgs } from '../args.ts';
 import { readBursts } from '../burst-reading.ts';
 import { hostNameOf, launchHostOf, leadLaunchOf } from '../host.ts';
-import { headroomOf } from '../headroom.ts';
+import { noRoomNow } from '../headroom.ts';
 import { callerOf } from '../inputs.ts';
 import { checkedNextConfig, configFileJson, configLockOf, findTeam, openKit, requireConfig, rosterOf, sessionIdOf, teamZone, type Kit } from '../kit.ts';
 import { OWNER_KEY_APPROVAL, proveOwnerAct, proveRefusalText, teamProofState } from '../owner-proof-act.ts';
@@ -318,10 +317,12 @@ export async function hire(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
   }
   const typed = requestOf(args, runtime, id, by);
   const asked = proof === undefined ? typed : { ...typed, approvedBy: OWNER_KEY_APPROVAL };
-  // Outside the hire lock: listing the host's processes takes about a second.
-  const headroom = await headroomOf(runtime, kit.paths, config, roster.ids);
   const { files } = runtime;
   const inputs: HireInputs = { runtime, kit, config, log: new HiringLog(files, kit.paths.hires), asked, burst: args.switches.has('burst') };
+  // Planned first, so a hire its plan refuses waits for no reading of the host; planned again under the lock.
+  await plannedHire(inputs);
+  // Outside the hire lock: reading the CPU and listing the host's processes take seconds.
+  const noRoom = await noRoomNow(runtime, kit.paths, config, roster.ids, `open ${id}`);
   const signed = yes && proof !== undefined ? await proveHire(inputs, proof) : undefined;
   return configLockOf(runtime, kit, config).run(async (writer) => {
     const planned = await plannedHire(inputs);
@@ -341,8 +342,7 @@ export async function hire(args: ParsedArgs, runtime: CliRuntime): Promise<ExitC
     if (skipped > 0) {
       runtime.out.stdout(`NOTE ${skipped} damaged or newer line(s) in ${log.path} were skipped, so a burst's hires may count too few`);
     }
-    const home = headroom.short.length > 0;
-    const noRoom = noRoomText(`open ${request.id}`, headroom);
+    const home = noRoom !== undefined;
     if (!yes) {
       const add = proof === undefined ? 'add --yes to write' : "add --yes: the owner's key signs it";
       runtime.out.stdout(`PREVIEW hire ${what}; nothing written (${add})`);

@@ -2,7 +2,7 @@ import { withoutSessionVariables } from '../../core/child-env.ts';
 import { posixQuote } from '../../open/quote.ts';
 import type { HookEvent, HookReply, ShellCall } from '../../ports/host/index.ts';
 import { childEnvOf } from '../host.ts';
-import type { Kit } from '../kit.ts';
+import { openKit, type Kit } from '../kit.ts';
 import type { CliRuntime } from '../runtime.ts';
 import { bashGuardAnswersOf } from './hook-guard-outputs.ts';
 
@@ -63,4 +63,14 @@ export async function stepGuardRefusal(runtime: CliRuntime, kit: Kit, words: rea
   const unbound: CliRuntime = { ...runtime, env: withoutSessionVariables(runtime.env, childEnvOf(runtime).session) };
   const answers = await bashGuardAnswersOf(unbound, { kit, load: kit.load }, unboundShellEventOf(queuedLineOf(words), runtime.cwd));
   return answers.map(refusalOf).find((reason) => reason !== undefined);
+}
+
+/**
+ * {@link stepGuardRefusal} for a step that waited, under the team's config as it reads now: a hold on a full host has no
+ * end of its own, and a guard tightened meanwhile must still stop the step. A config that does not load, as one read in
+ * the middle of an edit, leaves the guards the one the step was queued under.
+ */
+export async function stepGuardRefusalNow(runtime: CliRuntime, kit: Kit, words: readonly string[]): Promise<string | undefined> {
+  const now = await openKit(runtime, kit.paths.team);
+  return stepGuardRefusal(runtime, now.load.status === 'loaded' ? now : kit, words);
 }

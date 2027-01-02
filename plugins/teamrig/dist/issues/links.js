@@ -24,15 +24,32 @@ function partsOf(task) {
     return [...parts.map((id) => ({ id, sub: true })), ...ordered.map((id) => ({ id, sub: false }))];
 }
 /**
+ * The ids of `root` and every task under it: a feature's parts, and theirs when a part is a feature too. A task only
+ * planned after or waiting on another does not hold it, so ordering never widens the tree.
+ */
+export function taskTree(tasks, root) {
+    const tree = new Set();
+    const left = [root];
+    for (let id = left.pop(); id !== undefined; id = left.pop()) {
+        const task = tasks.get(id);
+        if (task === undefined || tree.has(id)) {
+            continue;
+        }
+        tree.add(id);
+        left.push(...(isFeature(task) ? task.after : []));
+    }
+    return tree;
+}
+/**
  * The sub-issues to take off: an issue under the issue of a task that is not a feature and only planned after it.
  * issue links made every after edge a sub-issue before a goal was a feature (T3155), and those hang 75 ordered issues
  * under issues they are not part of. A dropped task's link goes too, as the plan that made it no longer holds.
  */
-function orderedSubIssues(tasks, repo, byNumber) {
+function orderedSubIssues(tasks, repo, byNumber, within) {
     const removes = [];
     for (const whole of tasks.values()) {
         const wholeTarget = refTarget(whole);
-        if (wholeTarget?.repo !== repo || isFeature(whole)) {
+        if (wholeTarget?.repo !== repo || isFeature(whole) || within?.has(whole.id) === false) {
             continue;
         }
         for (const id of whole.after) {
@@ -45,17 +62,13 @@ function orderedSubIssues(tasks, repo, byNumber) {
     }
     return removes;
 }
-/**
- * The links the tasks' parts, `after` edges and task waits ask for on `repo` (`owner/name`, lowercase) that `issues`,
- * the host's read of it, does not have yet, after the sub-issues an `after` edge alone made, taken off first so a part
- * they held can go under its goal. A dropped task makes no link: its plan no longer holds.
- */
-export function planLinks(tasks, repo, issues) {
+/** The edges the tasks `within` (every task when undefined) ask for on `repo`, once per issue pair, and how many lead to another repository. */
+function edgesOf(tasks, repo, within) {
     const edges = new Map();
     let otherRepo = 0;
     for (const whole of tasks.values()) {
         const wholeTarget = refTarget(whole);
-        if (whole.status === 'dropped' || wholeTarget?.repo !== repo) {
+        if (whole.status === 'dropped' || wholeTarget?.repo !== repo || within?.has(whole.id) === false) {
             continue;
         }
         for (const { id, sub } of partsOf(whole)) {
@@ -75,13 +88,25 @@ export function planLinks(tasks, repo, issues) {
             }
         }
     }
+    return { edges, otherRepo };
+}
+/**
+ * The links the tasks' parts, `after` edges and task waits ask for on `repo` (`owner/name`, lowercase) that `issues`,
+ * the host's read of it, does not have yet, after the sub-issues an `after` edge alone made, taken off first so a part
+ * they held can go under its goal. A dropped task makes no link: its plan no longer holds. `within` (a `taskTree`)
+ * limits the plan to the links those tasks ask for; what another task asks of the same issues still counts, so a part
+ * of a feature outside the tree too gets no parent, as a run over every task would leave it.
+ */
+export function planLinks(tasks, repo, issues, within) {
+    const { edges: all } = edgesOf(tasks, repo, undefined);
+    const { edges, otherRepo } = edgesOf(tasks, repo, within);
     const byNumber = new Map(issues.map((issue) => [issue.number, issue]));
     // Two tasks can hold one issue (T3352): a sub-issue one of them names as a part stays, though the other is only
     // planned after it, or each run would take it off and put it back.
-    const removes = orderedSubIssues(tasks, repo, byNumber).filter((remove) => edges.get(`${remove.parent.number}>${remove.child.number}`)?.sub !== true);
+    const removes = orderedSubIssues(tasks, repo, byNumber, within).filter((remove) => all.get(`${remove.parent.number}>${remove.child.number}`)?.sub !== true);
     const freed = new Set(removes.map((remove) => remove.child.number));
     const wholesOf = new Map();
-    for (const edge of [...edges.values()].filter((each) => each.sub)) {
+    for (const edge of [...all.values()].filter((each) => each.sub)) {
         wholesOf.set(edge.part.number, (wholesOf.get(edge.part.number) ?? 0) + 1);
     }
     const writes = [...removes];

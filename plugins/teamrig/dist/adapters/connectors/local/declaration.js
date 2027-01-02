@@ -20,6 +20,7 @@ export const declaration = {
         'tracker.close': NONE,
         'tracker.reopen': NONE,
         'tracker.transfer': NONE,
+        'tracker.discussion': NONE,
         'tracker.labels': NONE,
         'tracker.status-push': NONE,
         'tracker.assign': NONE,

@@ -8,6 +8,8 @@ const INSTALLS = [
 ];
 const DIRECTORY = { name: 'kit', source: { kind: 'directory', path: '/work/kit' } };
 const CLONE = { name: 'tools', source: { kind: 'clone', installLocation: '/home/me/marketplaces/tools' } };
+/** The repository every world clones `CLONE` from. */
+const CLONE_REPOSITORY = `acme/${CLONE.name}`;
 /** A plugin run from a folder of its own, outside the host's cache. */
 const OUTSIDE = '/work/teamrig';
 /** A path with either separator and no trailing one, so a host on Windows compares equal. */
@@ -180,6 +182,34 @@ const CASES = [
             }
         },
     },
+    {
+        id: 'plugin.auto-update-plan',
+        title: "turns the own update of a marketplace cloned from the repository on where nobody chose, and keeps a person's choice, on or off",
+        features: ['plugin.install-update'],
+        run: ({ port, world }) => {
+            if (port.autoUpdatePlan === undefined) {
+                return;
+            }
+            const listed = world.marketplaces([CLONE, DIRECTORY]);
+            for (const settings of [{}, world.settings([CLONE])]) {
+                const plan = port.autoUpdatePlan(settings, listed, CLONE.name, CLONE_REPOSITORY);
+                assert.ok(plan?.kind === 'write', `nobody chose, yet the plan is ${JSON.stringify(plan)}`);
+                assert.deepEqual(port.autoUpdatePlan(plan.settings, listed, CLONE.name, CLONE_REPOSITORY), { kind: 'chosen', on: true }, 'the settings written do not turn it on');
+            }
+            for (const on of [true, false]) {
+                const chosen = { ...CLONE, autoUpdate: on };
+                for (const repository of [CLONE_REPOSITORY, 'other/tools']) {
+                    assert.deepEqual(port.autoUpdatePlan(world.settings([chosen]), listed, CLONE.name, repository), { kind: 'chosen', on }, 'a choice in the settings was not kept');
+                    assert.deepEqual(port.autoUpdatePlan({}, world.marketplaces([chosen]), CLONE.name, repository), { kind: 'chosen', on }, "a choice in the host's list was not kept");
+                }
+            }
+            for (const settings of [{}, world.settings([CLONE])]) {
+                assert.deepEqual(port.autoUpdatePlan(settings, listed, CLONE.name, 'other/tools'), { kind: 'other source' }, 'a clone of another repository is turned on');
+            }
+            assert.deepEqual(port.autoUpdatePlan({}, listed, DIRECTORY.name, CLONE_REPOSITORY), { kind: 'other source' }, 'a folder is turned on');
+            assert.equal(port.autoUpdatePlan({}, listed, 'missing', CLONE_REPOSITORY), undefined, 'a marketplace not listed has a plan');
+        },
+    },
 ];
 /** The liars' world: each list its own JSON, the cache under `/plugins/cache`. */
 const WORLD = {
@@ -216,6 +246,7 @@ export function yesPlugin() {
             uninstallSteps: () => [['uninstall']],
             marketplaceRef: () => ({ ref: undefined }),
             channelPlan: () => ({ ok: true, value: { settings: {}, before: undefined, after: undefined, steps: [['update']] } }),
+            autoUpdatePlan: () => ({ kind: 'write', settings: {} }),
         },
     };
 }

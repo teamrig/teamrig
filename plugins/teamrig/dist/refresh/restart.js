@@ -325,6 +325,8 @@ async function endSession(deps, plan, request, claude) {
  *   it has gone. Otherwise it first opens a new tab that starts the session fresh, and only once that
  *   opened ends the old one with its tab; when no tab opens, nothing is ended. Either way it then runs
  *   `refresh.endCommand`. The fresh start reads the handover (SessionStart `startup`);
+ * - when the end needs a new tab and the host's CPU is full, counts the session as held: it ends nothing, and looks
+ *   again after the next quiet window until it gives up;
  * - when a turn ran meanwhile, waits for the session to be quiet again and asks again.
  */
 export async function runRestart(deps, plan) {
@@ -344,6 +346,10 @@ export async function runRestart(deps, plan) {
     finally {
         await watch.end();
     }
+}
+/** Why a new tab for `request`'s session waits; undefined when it may open, or none is needed: `launch` keeps its own. */
+async function newTabHold(deps, request) {
+    return request.supervised ? undefined : deps.tabHold();
 }
 /** `runRestart`'s rounds, each a wait for quiet and, once quiet, an ask or an end, until the run is over. */
 async function runRounds(deps, plan, transcript, watch) {
@@ -376,11 +382,23 @@ async function runRounds(deps, plan, transcript, watch) {
         if ((await pendingOf(deps, plan)) === undefined) {
             return cancelledOf(deps, plan);
         }
-        if (!isClaudeSessionId(request.hostSession)) {
-            return endSession(deps, plan, request, claude);
-        }
+        const clearable = isClaudeSessionId(request.hostSession);
         // Past the cap the helpers' hold gives way to a /clear only, which the team chose; never to an end.
         const mode = watch.clears ? 'clear' : await modeOf(deps, request, claude, transcript);
+        // Before the tab is asked to end: an end it claimed would stand while the host has no room for the new tab.
+        if (!clearable || mode === 'end') {
+            const hold = await newTabHold(deps, request);
+            if (hold !== undefined) {
+                const given = await gaveUp(deps, plan, watch, hold);
+                if (given !== undefined) {
+                    return given;
+                }
+                continue;
+            }
+        }
+        if (!clearable) {
+            return endSession(deps, plan, request, claude);
+        }
         const answer = await handToTab(deps, plan, request.hostSession, mode, watch);
         switch (answer.kind) {
             case 'cleared':
@@ -421,6 +439,14 @@ async function runRounds(deps, plan, transcript, watch) {
             }
         }
         if (!(await idleAt(deps, transcript))) {
+            continue;
+        }
+        const hold = mode === 'end' ? undefined : await newTabHold(deps, request);
+        if (hold !== undefined) {
+            const given = await gaveUp(deps, plan, watch, hold);
+            if (given !== undefined) {
+                return given;
+            }
             continue;
         }
         if ((await pendingOf(deps, plan)) === undefined) {

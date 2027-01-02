@@ -528,6 +528,34 @@ export interface Transferable {
   readonly transfers?: IssueTransfers;
 }
 
+/** A discussion to open: the repository's own forum, one of its categories by name, the title and the text. */
+export interface DiscussionDraft {
+  readonly repo: string;
+  readonly category: string;
+  readonly title: PostText;
+  readonly body: PostText;
+}
+
+/**
+ * How one discussion's opening ended: opened, with its number and its page; refused before anything was written (the
+ * repository has no discussions, or no such category); or failed with one plain line.
+ */
+export type HostDiscussion =
+  | { readonly kind: 'opened'; readonly number: number; readonly url: string }
+  | { readonly kind: 'refused'; readonly reason: string }
+  | { readonly kind: 'failed'; readonly reason: string };
+
+/** A tracker's discussions: threads for talk beside its issues, which no task holds. */
+export interface Discussions {
+  openDiscussion(draft: DiscussionDraft): Promise<HostDiscussion>;
+}
+
+/** A tracker's discussions, when it has them. */
+export interface Discussable {
+  /** A capability (an optional member, so no plugin API version rises): a tracker without discussions leaves it out. */
+  readonly discussions?: Discussions;
+}
+
 /** A tracker: where a team's issues live, with every capability over them. */
 export interface Tracker
   extends HostAccess,
@@ -545,7 +573,8 @@ export interface Tracker
     Renamable,
     CommentEditable,
     CommentReadable,
-    Transferable {}
+    Transferable,
+    Discussable {}
 
 /** A code host's pull requests, read. */
 export interface PullRequests {

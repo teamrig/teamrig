@@ -1,6 +1,7 @@
 import { withoutSessionVariables } from "../../core/child-env.js";
 import { posixQuote } from "../../open/quote.js";
 import { childEnvOf } from "../host.js";
+import { openKit } from "../kit.js";
 import { bashGuardAnswersOf } from "./hook-guard-outputs.js";
 /**
  * A detached step's guard re-check (T4265): a parked step is a file any process of the user can write, so before the
@@ -55,4 +56,13 @@ export async function stepGuardRefusal(runtime, kit, words) {
     const unbound = { ...runtime, env: withoutSessionVariables(runtime.env, childEnvOf(runtime).session) };
     const answers = await bashGuardAnswersOf(unbound, { kit, load: kit.load }, unboundShellEventOf(queuedLineOf(words), runtime.cwd));
     return answers.map(refusalOf).find((reason) => reason !== undefined);
+}
+/**
+ * {@link stepGuardRefusal} for a step that waited, under the team's config as it reads now: a hold on a full host has no
+ * end of its own, and a guard tightened meanwhile must still stop the step. A config that does not load, as one read in
+ * the middle of an edit, leaves the guards the one the step was queued under.
+ */
+export async function stepGuardRefusalNow(runtime, kit, words) {
+    const now = await openKit(runtime, kit.paths.team);
+    return stepGuardRefusal(runtime, now.load.status === 'loaded' ? now : kit, words);
 }

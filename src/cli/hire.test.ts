@@ -7,6 +7,7 @@ import type { HireRecord } from '../hiring/record.ts';
 import { NO_OWNER_PROOF, type OwnerProofAdapter } from '../owner-proof/port.ts';
 import { homeCloseOf, SessionLog } from '../sessions/log.ts';
 import { SessionRecordStore } from '../sessions/record.ts';
+import { FakeCpuCounters } from '../testing/fake-cpu-counters.ts';
 import { FakeHostMemory } from '../testing/fake-host-memory.ts';
 import { fakeOwnerProof, ownerProofWorld, type OwnerProofWorld } from '../testing/fake-owner-proof.ts';
 import { APP, CliHarness, CONFIG_PATH, KIT, TEAM_HOME, type CliResult, type RunOptions } from '../testing/cli-harness.ts';
@@ -91,7 +92,7 @@ describe('hire', () => {
       'no room on the host to open helper, counted at 800 MB resident and 2000 MB committed: with it the commit charge would be 93000 MB, over 92% of its ' +
       '100000 MB limit (open.headroom.commitMaxPct). Close a session first: teamrig sessions lists what each one holds';
     const next = 'NEXT give it its first task: teamrig add --owner helper --title "<task>" --description "<what and why>" --session lead; ';
-    const { kit, memory } = await fullHost(LEAD_TEAM);
+    const { kit, memory } = await fullHost({ ...LEAD_TEAM, host: { cpuMaxPct: 100 } });
     const preview = await kit.run(['hire', 'helper', ...JOB, '--session', 'lead'], { memory });
     assert.equal(preview.code, EXIT.ok, preview.stderr.join('\n'));
     assert.equal(preview.stdout.at(-1), `NOTE ${short}; with --yes it is hired home, closed until there is room`);
@@ -120,6 +121,16 @@ describe('hire', () => {
     assert.match(hired.stdout[0] ?? '', /, home until the host has room; /);
     assert.match(hired.stdout[1] ?? '', /^NOTE no room on the host to open helper, .*: the team has 1 tab open, at its cap of 1 \(open\.headroom\.maxTabs\)\. /);
     assert.deepEqual(configOf(kit)['sessions'], ['lead', 'alpha', 'helper']);
+  });
+
+  it('hires a session home while the CPU is full, listing no start of its own (T8427)', async () => {
+    const kit = new CliHarness(LEAD_TEAM);
+    const memory = new FakeHostMemory();
+    const hired = await kit.run(['hire', 'helper', ...JOB, '--yes', '--session', 'lead'], { memory, cpu: new FakeCpuCounters(kit.clock, 100) });
+    assert.equal(hired.code, EXIT.ok, hired.stdout.join('\n'));
+    assert.match(hired.stdout[0] ?? '', /, home until the host has room; /);
+    assert.match(hired.stdout[1] ?? '', /^NOTE no room on the host to open helper: host CPU 100% busy; nothing new starts over 95% \(host\.cpuMaxPct\)\. /);
+    assert.deepEqual([kit.files.get(join(KIT, 'host.lock.cpu-starts')), memory.processLists], [undefined, 0]);
   });
 
   it('hires a third session beside two earlier hires: no cap bounds hiring', async () => {

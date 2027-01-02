@@ -20,7 +20,7 @@ export const ASKS_RECHECK_MS = 10_000;
 /** The files a found tab's answer read: see NeedsYouLook. */
 function watchOf(scope) {
     const { paths } = scope.kit;
-    return [paths.tabs, paths.config, paths.renames, paths.inboxMarks];
+    return [paths.tabAsks, paths.config, paths.renames, paths.inboxMarks];
 }
 function answer(runtime, value) {
     runtime.out.stdout(JSON.stringify(value));
@@ -109,7 +109,7 @@ export async function needsYou(args, runtime) {
     }
     const scope = found;
     if (!scope.config.needsYou.enabled) {
-        return answer(runtime, { kind: 'off', why: 'needsYou.enabled is false', watch: watchOf(scope), recheckAt: null });
+        return answer(runtime, { kind: 'off', why: 'needsYou.enabled is false', watch: [scope.kit.paths.config], recheckAt: null });
     }
     // Declarations alone, not the adapters: a team whose connectors are a tracker and a code host loads no chat code.
     const chats = (await runtime.chats.ids(scope.config)).length > 0;

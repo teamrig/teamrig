@@ -68,6 +68,7 @@ export const declaration: ConnectorDeclaration = {
     ),
     'tracker.reopen': unsupported('the Jira connector does not reopen an issue yet'),
     'tracker.transfer': unsupported('the Jira connector does not move an issue yet'),
+    'tracker.discussion': unsupported('Jira has no forum beside its issues: a talk there is an issue and its comments'),
     'tracker.labels': partial(
       'a label made with a colour and a description, and a name holding a space',
       'a Jira label has no colour and no description and exists once an issue carries it; it holds no space, so a name with one is held with a hyphen in its place',

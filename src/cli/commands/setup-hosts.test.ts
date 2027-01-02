@@ -3,13 +3,16 @@ import { join, resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { loadShippedHosts, type HostSource, type ShippedHosts } from '../../composition/host-ports.ts';
+import { VERSION_FIELD } from '../../core/jsonl.ts';
+import { KIT_AUTO_UPDATE_FORMAT, kitAutoUpdatePath } from '../../kit/kit-auto-update.ts';
+import { KIT_CURRENT_FORMAT, KIT_PLUGIN_SOURCE, kitCurrentPath, kitCurrentRecordPath, type KitCurrent } from '../../kit/kit-versions.ts';
 import { isUnsupported, unsupported } from '../../ports/host/index.ts';
 import { KIT_VERSION } from '../../core/version.ts';
 import { hostDeps } from '../../testing/adapter-deps.ts';
 import { bareHost } from '../../testing/bare-host.ts';
 import { CliHarness, TEAM, USER_HOME, type RunOptions } from '../../testing/cli-harness.ts';
 import { FakeHooks } from '../../testing/fake-hooks.ts';
-import { SESSIONS_ONLY_HOST, SHIPPED_HOST } from '../../testing/host.ts';
+import { SESSIONS_ONLY_HOST, SHIPPED_HOST, testPaths } from '../../testing/host.ts';
 import { MemoryPathProbe } from '../../testing/memory-files.ts';
 import { EXIT } from '../runtime.ts';
 
@@ -20,6 +23,8 @@ const INSTALL = '/bin/claude plugin install teamrig@teamrig';
 const PLUGIN_ROOT = '/opt/teamrig';
 const PLUGIN_HOOKS_TEXT = readFileSync(new URL('../../../plugins/teamrig/hooks/hooks.json', import.meta.url), 'utf8');
 const CODEX_HOME = '/srv/codex';
+const SETTINGS = testPaths().userSettings(USER_HOME);
+const UPDATING = 'updating the teamrig marketplace by itself';
 const NO_VARIABLES = { marks: [], identity: [] };
 /** An absolute kit home on every OS, as the launcher path a Codex hook line names must be. */
 const KIT_HOME = resolve('/', 'kit-home');
@@ -86,6 +91,7 @@ describe('teamrig setup hosts: a host that installs plugins', () => {
       'PREVIEW nothing run (add --yes to run) Claude Code: installs teamrig from the teamrig marketplace (teamrig/teamrig)',
       '  RUN claude plugin marketplace add teamrig/teamrig',
       '  RUN claude plugin install teamrig@teamrig',
+      `PREVIEW nothing written (add --yes to write) Claude Code: ${UPDATING} is turned on in ${SETTINGS} once the plugin is installed, unless you chose otherwise`,
     ]);
     assert.deepEqual(hooks.ran, []);
   });
@@ -221,6 +227,157 @@ describe('teamrig setup hosts: a host that installs plugins', () => {
     assert.equal(result.code, EXIT.ok);
     assert.deepEqual(result.stdout, ['SKIPPED Claude Code: claude is not on PATH']);
     assert.deepEqual(hooks.ran, []);
+  });
+});
+
+describe("teamrig setup hosts: the host's own update of teamrig's marketplace", () => {
+  const SOURCE = { source: 'github', repo: 'teamrig/teamrig' };
+  const listed = (entry: Record<string, unknown> = {}): string => JSON.stringify({ teamrig: { source: SOURCE, installLocation: '/clones/teamrig', ...entry } });
+  const installed = JSON.stringify({ version: 2, plugins: { 'teamrig@teamrig': [{ scope: 'user', installPath: '/cache/teamrig', version: '0.505.0' }] } });
+
+  /** A machine with teamrig's plugin installed from its listed marketplace, and the settings `settings`. */
+  async function installedMachine(settings?: string, marketplaces = listed()): Promise<CliHarness> {
+    const kit = await machine('claude');
+    await kit.files.write(join(PLUGINS, 'installed_plugins.json'), installed);
+    await kit.files.write(join(PLUGINS, 'known_marketplaces.json'), marketplaces);
+    if (settings !== undefined) {
+      await kit.files.write(SETTINGS, settings);
+    }
+    return kit;
+  }
+
+  /** The run's last line, which is the update's. */
+  async function lastLine(kit: CliHarness, argv: readonly string[], code: number = EXIT.ok): Promise<string | undefined> {
+    const result = await run(kit, argv, claudeOnly());
+    assert.equal(result.code, code, result.stdout.concat(result.stderr).join('\n'));
+    return result.stdout.at(-1);
+  }
+
+  it('turns it on where nobody chose, keeping the other settings and the old file, and a second run changes nothing', async () => {
+    const before = JSON.stringify({ model: 'opus' });
+    const kit = await installedMachine(before);
+    const backup = join(KIT_HOME, 'backups', 'claude-settings.json');
+    assert.equal(await lastLine(kit, ['--yes']), `WROTE Claude Code: ${UPDATING} is on in ${SETTINGS}; the old settings file is at ${backup}`);
+    const written = kit.files.get(SETTINGS);
+    assert.deepEqual(JSON.parse(written ?? ''), { model: 'opus', extraKnownMarketplaces: { teamrig: { source: SOURCE, autoUpdate: true } } });
+    assert.equal(kit.files.get(backup), before);
+    assert.equal(await lastLine(kit, ['--yes']), `UNCHANGED Claude Code: ${UPDATING} is already on`);
+    assert.equal(kit.files.get(SETTINGS), written);
+  });
+
+  it('turns it on right after installing the plugin, from what the install listed, into settings that were not there', async () => {
+    const kit = await machine('claude');
+    const hooks = new FakeHooks().answer(INSTALL.split(' '), {
+      during: async () => {
+        await kit.files.write(join(PLUGINS, 'installed_plugins.json'), installed);
+        await kit.files.write(join(PLUGINS, 'known_marketplaces.json'), listed());
+      },
+    });
+    const result = await run(kit, ['--yes'], claudeOnly(), hooks);
+    assert.equal(result.code, EXIT.ok, result.stderr.join('\n'));
+    assert.equal(result.stdout.at(-1), `WROTE Claude Code: ${UPDATING} is on in ${SETTINGS}`);
+  });
+
+  it('only shows it without --yes', async () => {
+    const kit = await installedMachine();
+    assert.equal(await lastLine(kit, []), `PREVIEW nothing written (add --yes to write) Claude Code: ${UPDATING} is turned on in ${SETTINGS}`);
+    assert.equal(kit.files.get(SETTINGS), undefined);
+  });
+
+  it("leaves a person's own off alone, whether the settings or the host's list holds it", async () => {
+    const off = JSON.stringify({ extraKnownMarketplaces: { teamrig: { source: SOURCE, autoUpdate: false } } });
+    for (const kit of [await installedMachine(off), await installedMachine('{}', listed({ autoUpdate: false }))]) {
+      const before = kit.files.get(SETTINGS);
+      assert.equal(await lastLine(kit, ['--yes']), `UNCHANGED Claude Code: ${UPDATING} is already off, as chosen before`);
+      assert.equal(kit.files.get(SETTINGS), before);
+    }
+  });
+
+  it("leaves a teamrig marketplace of another repository alone, whether the host's list or the settings name it", async () => {
+    const fork = { source: 'github', repo: 'someone/teamrig' };
+    const forked = JSON.stringify({ extraKnownMarketplaces: { teamrig: { source: fork } } });
+    for (const kit of [await installedMachine('{}', listed({ source: fork })), await installedMachine(forked)]) {
+      const before = kit.files.get(SETTINGS);
+      for (const argv of [[], ['--yes']]) {
+        assert.equal(await lastLine(kit, argv), `UNCHANGED Claude Code: ${UPDATING} is left as it is, as that marketplace does not come from teamrig's own repository (teamrig/teamrig)`);
+      }
+      assert.equal(kit.files.get(SETTINGS), before);
+    }
+  });
+
+  it('leaves it alone where the person turned kit auto-update off, or its record does not read', async () => {
+    const path = kitAutoUpdatePath(KIT_HOME);
+    for (const [record, reads] of [
+      [JSON.stringify({ [VERSION_FIELD]: KIT_AUTO_UPDATE_FORMAT, on: false }), 'off'],
+      ['not json', `off (${path} is malformed, so it reads as off)`],
+    ] as const) {
+      const kit = await installedMachine();
+      await kit.files.write(path, record);
+      assert.equal(await lastLine(kit, ['--yes']), `UNCHANGED Claude Code: ${UPDATING} is left as it is, as kit auto-update is ${reads}`);
+      assert.equal(kit.files.get(SETTINGS), undefined);
+    }
+  });
+
+  it('turns it on where the person turned kit auto-update on', async () => {
+    const kit = await installedMachine();
+    await kit.files.write(kitAutoUpdatePath(KIT_HOME), JSON.stringify({ [VERSION_FIELD]: KIT_AUTO_UPDATE_FORMAT, on: true, channel: 'stable' }));
+    assert.equal(await lastLine(kit, ['--yes']), `WROTE Claude Code: ${UPDATING} is on in ${SETTINGS}`);
+  });
+
+  /** Writes both records of the version in use, as `teamrig kit use` leaves them. */
+  async function useVersion(kit: CliHarness, pinned: boolean): Promise<void> {
+    const current: KitCurrent = { version: '0.505.0', listHash: 'a'.repeat(64), source: KIT_PLUGIN_SOURCE, pinned };
+    await kit.files.write(kitCurrentRecordPath(KIT_HOME), JSON.stringify({ [VERSION_FIELD]: KIT_CURRENT_FORMAT, ...current }));
+    await kit.files.write(kitCurrentPath(KIT_HOME), `${current.version}\n`);
+  }
+
+  it('leaves it alone where teamrig kit use pinned a version, with kit auto-update on or never chosen', async () => {
+    const on = JSON.stringify({ [VERSION_FIELD]: KIT_AUTO_UPDATE_FORMAT, on: true, channel: 'stable' });
+    for (const record of [on, undefined]) {
+      const kit = await installedMachine();
+      if (record !== undefined) {
+        await kit.files.write(kitAutoUpdatePath(KIT_HOME), record);
+      }
+      await useVersion(kit, true);
+      for (const argv of [[], ['--yes']]) {
+        assert.equal(await lastLine(kit, argv), `UNCHANGED Claude Code: ${UPDATING} is left as it is, as teamrig kit use pinned 0.505.0 (teamrig kit use --latest clears the pin)`);
+      }
+      assert.equal(kit.files.get(SETTINGS), undefined);
+    }
+  });
+
+  for (const [what, path, text] of [
+    ['a pinned record beside another version in current', kitCurrentPath(KIT_HOME), '0.506.0\n'],
+    ['a current.json that does not read', kitCurrentRecordPath(KIT_HOME), 'not json'],
+  ] as const) {
+    it(`leaves it alone where the records do not tell whether a version is pinned: ${what}`, async () => {
+      const kit = await installedMachine();
+      await useVersion(kit, true);
+      await kit.files.write(path, text);
+      for (const argv of [[], ['--yes']]) {
+        assert.equal(await lastLine(kit, argv), `UNCHANGED Claude Code: ${UPDATING} is left as it is, as the records naming the version in use disagree or one is missing (teamrig kit use <version> names one)`);
+      }
+      assert.equal(kit.files.get(SETTINGS), undefined);
+    });
+  }
+
+  it('turns it on where the version in use is not pinned', async () => {
+    const kit = await installedMachine();
+    await useVersion(kit, false);
+    assert.equal(await lastLine(kit, ['--yes']), `WROTE Claude Code: ${UPDATING} is on in ${SETTINGS}`);
+  });
+
+  it('fails that host on settings that do not read, and leaves them as they are', async () => {
+    const kit = await installedMachine('[]');
+    assert.equal(await lastLine(kit, ['--yes'], EXIT.failed), `FAILED Claude Code: ${SETTINGS} is not a JSON object; nothing written`);
+    assert.equal(kit.files.get(SETTINGS), '[]');
+  });
+
+  it('says and writes nothing of it for a host whose program is not on PATH', async () => {
+    const kit = await installedMachine();
+    await kit.files.remove('/bin/claude');
+    assert.equal(await lastLine(kit, ['--yes']), 'SKIPPED Claude Code: claude is not on PATH');
+    assert.equal(kit.files.get(SETTINGS), undefined);
   });
 });
 

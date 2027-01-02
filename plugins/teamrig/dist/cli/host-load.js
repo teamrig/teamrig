@@ -16,7 +16,7 @@ async function readOrNone(read) {
 async function waitingOf(runtime, team, config) {
     const kit = await openKit(runtime, team);
     const places = deliveryPlaces(config.delivery, kit.paths);
-    const lock = hostLockOf(runtime, places.hostLock, config.delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), teamZone(config, runtime));
+    const lock = hostLockOf(runtime, places.hostLock, config.delivery.queue, config, lineAdmissionOf(runtime, kit, config), teamZone(config, runtime));
     return (await lock.line()).length;
 }
 /**

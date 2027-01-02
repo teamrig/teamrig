@@ -15,6 +15,10 @@ describe('runLimitOf (T7734)', () => {
     assert.deepEqual(runLimitOf(45, { lock: lockFor(150), fit: undefined }, NOW), { minutes: 45, mark: {} });
   });
 
+  it("keeps the usual limit, and marks nothing, for a step under the CPU ceiling's cap alone (T8427)", () => {
+    assert.deepEqual(runLimitOf(45, { lock: lockFor(150), fit: { workers: 7, stretch: 1 } }, NOW), { minutes: 45, mark: {} });
+  });
+
   it('stretches the limit of a fitted step, in whole minutes', () => {
     assert.deepEqual(runLimitOf(45, { lock: lockFor(150), fit: { workers: 4, stretch: 2 } }, NOW), { minutes: 90, mark: { fitted: { cpuWorkers: 4, maxRunMinutes: 90 } } });
     assert.equal(runLimitOf(10, { lock: lockFor(150), fit: { workers: 3, stretch: 8 / 3 } }, NOW).minutes, 26);

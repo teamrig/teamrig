@@ -498,19 +498,19 @@ function autoUpdateChoiceOf(args: ParsedArgs): KitAutoUpdate | undefined {
  * `teamrig kit auto-update [on [--channel stable|preview] | off] [--yes]`: the person's choice whether a session start
  * installs the channel's newest release by itself, verified as `kit update` verifies it (src/kit/kit-auto-update.ts).
  * Bare, it says the choice; `on` (stable unless `--channel` names preview) and `off` show the change without `--yes`
- * and write it with it. Off by default; its write is a settings writer's, as `kit update`'s is, since it lets a session
- * start move the code every host's guards run.
+ * and write it with it. On for the stable channel by default (T7650); its write is a settings writer's, as `kit
+ * update`'s is, since it lets a session start move the code every host's guards run.
  */
 export async function kitAutoUpdate(args: ParsedArgs, runtime: KitRuntime): Promise<ExitCode> {
   const choice = autoUpdateChoiceOf(args);
   const kitHome = kitHomeOf(runtime);
   const held = await readKitAutoUpdate(runtime.files, kitHome);
+  const chosen = await kitAutoUpdateChosen(runtime.files, kitHome);
   if (choice === undefined) {
-    runtime.out.stdout(`auto-update ${kitAutoUpdateText(held)}`);
+    runtime.out.stdout(`auto-update ${kitAutoUpdateHeldText(held, chosen)}`);
     return EXIT.ok;
   }
   const wanted = kitAutoUpdateText(choice);
-  const chosen = await kitAutoUpdateChosen(runtime.files, kitHome);
   if (chosen && sameKitAutoUpdate(held, choice)) {
     runtime.out.stdout(`UNCHANGED auto-update is ${wanted} already`);
     return EXIT.ok;
@@ -551,12 +551,13 @@ async function autoInstallFailed(runtime: KitAutoInstallRuntime, log: KitLog, wh
 }
 
 /**
- * `teamrig kit auto-install`: internal; what a session start runs hidden once the person turned `kit auto-update` on
- * (src/cli/commands/kit-auto-install.ts). It installs the chosen channel's newest release as `kit update --yes` does,
+ * `teamrig kit auto-install`: internal; what a session start runs hidden while `kit auto-update` is on, by default or
+ * by the person's choice (src/cli/commands/kit-auto-install.ts). It installs the chosen channel's newest release as `kit update --yes` does,
  * always with the attestation check (never a skip), never moving current down nor past a
  * `kit use` pin. Off, it checks nothing. A release it installs is recorded for the next session start to tell the
  * person (src/kit/kit-auto-install.ts); an install or a failure is logged to the restore log. It is no settings
- * writer: the person's own `kit auto-update on --yes` is the write that let it run, and a hook's child runs it.
+ * writer: the default or the person's own `kit auto-update on --yes` let it run, it installs only an attested release
+ * of the channel, and a hook's child runs it.
  */
 export async function kitAutoInstall(args: ParsedArgs, runtime: KitAutoInstallRuntime): Promise<ExitCode> {
   noPositionals(args);

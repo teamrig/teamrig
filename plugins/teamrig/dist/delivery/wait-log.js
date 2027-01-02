@@ -13,12 +13,14 @@ export function causeOfLockWait(wait) {
             return 'line';
         case 'sessionCap':
             return 'session';
+        case 'cpu':
+        case 'full':
+            return 'cpu';
         case 'draining':
         case 'memory':
         case 'commit':
         case 'heavyCap':
         case 'smallCap':
-        case 'cpu':
         case 'shipSlot':
         case 'cutoff':
         case 'allCore':

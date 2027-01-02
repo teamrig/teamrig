@@ -78,8 +78,9 @@ the three proofs of the [intake skill](../dev-github-intake/SKILL.md#a-change-to
   it before the push.
 - A branch you pushed yourself gets no pull request from your own gh login: only the ship token may open one. Run
   `node tools/ship/ship.ts pr <repo dir> --head <branch> --approved <sha> --note-file <pr.md>`: it opens the pull
-  request of origin's head when that head is the approved sha and clears on that approval as a merge would, takes
-  the merge's title and body, runs no gate, merges nothing and prints the URL (an open one is found, not opened again).
+  request of origin's head when that head is the approved sha, or the approved head only rebased (the same work
+  commits, patch for patch), and clears on that approval as a merge would. It takes the merge's title and body, runs
+  no gate, merges nothing and prints the URL (an open one is found, not opened again).
 - The pull request is dressed from the branch's task (`tools/ship/pull-task.ts`): titled `T<n>: <issue title>`, a
   `Closes` line for its issue (none when the note says `Part of #<n>` or `Refs #<n>`, as a slice's must), and the
   repo's labels for its priority, its type and the issue's area. A task with no ref opens none: link its issue first

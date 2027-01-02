@@ -7,6 +7,8 @@ import { DECISION_MARKER, decisionLineOf, TAB_CIRCLES } from "./status.js";
  * What each session's tab shows and what it asks the user (T2511), `<team>/state/tabs/<id>.json` each: the tab-status,
  * tool-end and stop hooks rewrite it whole on every change, so other tabs can show which tab needs the user and smart
  * focus (T2510) can bring it to the front. One small file per session, so no lock and no growth; SessionEnd removes it.
+ * Most changes ask nobody anything (a turn's start or end), so a reader that waits for asks watches `tabAsks` instead of
+ * the folder: one file, written only when an ask begins, changes or ends (#4017).
  */
 /** The format of the tab files this code reads and writes; a file in another format reads as absent. */
 export const TAB_NEED_FORMAT = 1;
@@ -91,6 +93,10 @@ export function tabNeedOf(session, state, event, pid, since) {
 export function sameTab(left, right) {
     return left.state === right.state && left.kind === right.kind && left.text === right.text && left.task === right.task && left.pid === right.pid;
 }
+/** Whether the tab asks the user something; a tab with no readable file asks nothing. */
+function asks(tab) {
+    return tab !== undefined && tab.kind !== null;
+}
 function nullableString(record, key) {
     const value = record[key];
     return value === null ? null : stringField(record, key);
@@ -126,9 +132,11 @@ export function formatTabNeed(need) {
 export class TabNeedStore {
     files;
     folder;
+    asksPath;
     constructor(files, paths) {
         this.files = files;
         this.folder = paths.tabs;
+        this.asksPath = paths.tabAsks;
     }
     /** The session's tab; undefined when it has no file, or the file is damaged or from another format. */
     async read(id) {
@@ -148,11 +156,26 @@ export class TabNeedStore {
             return false;
         }
         await this.files.write(this.pathOf(need.session), formatTabNeed(need));
+        if (asks(current) || asks(need)) {
+            await this.stampAsks(need.session);
+        }
         return true;
     }
     /** Removes the session's file, as its session ends; true when there was one. */
-    remove(id) {
-        return this.files.remove(this.pathOf(id));
+    async remove(id) {
+        const current = await this.read(id);
+        const removed = await this.files.remove(this.pathOf(id));
+        if (removed && asks(current)) {
+            await this.stampAsks(id);
+        }
+        return removed;
+    }
+    /**
+     * Marks that a tab's ask began, changed or ended. Called after the tab file's own change, so a reader that sees the
+     * mark reads the new ask. Readers go by the file's change time; its text, the tab it was for, is for a person.
+     */
+    async stampAsks(id) {
+        await this.files.write(this.asksPath, `${id}\n`);
     }
     /**
      * Removes the session's file when its tab is AI CLI process `pid`'s, or names no process or cannot be read: a

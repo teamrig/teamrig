@@ -11,6 +11,7 @@ import { EXIT } from './runtime.ts';
 
 const ALPHA_TAB = '0123abcd-0000-4000-8000-0000000000a1';
 const TABS = join(TEAM_HOME, 'state', 'tabs');
+const TAB_ASKS = join(TEAM_HOME, 'state', 'tab-asks.stamp');
 const LOCK = join(TEAM_HOME, 'state', 'needs-you.lock');
 const BRAVO_PID = 7100;
 const LEAD_PID = 7200;
@@ -27,7 +28,7 @@ async function team(needsYou: JsonRecord = {}, launch: JsonRecord = {}): Promise
 }
 
 async function tabs(kit: CliHarness, ...needs: readonly TabNeed[]): Promise<void> {
-  const store = new TabNeedStore(kit.files, { tabs: TABS });
+  const store = new TabNeedStore(kit.files, { tabs: TABS, tabAsks: TAB_ASKS });
   for (const need of needs) {
     await store.record(need);
   }
@@ -84,19 +85,37 @@ describe('runCli: hook needs-you', () => {
 
   it('names the files its answer read, and has the mod ask again soon only while asks are shown (#2305)', async () => {
     const kit = await team();
-    const read = [TABS, join(TEAM_HOME, 'state', 'renames.jsonl'), join(TEAM_HOME, 'state', 'inbox-marks.jsonl')];
+    const read = [TAB_ASKS, join(TEAM_HOME, 'state', 'renames.jsonl'), join(TEAM_HOME, 'state', 'inbox-marks.jsonl')];
     const quiet = lookOf(await look(kit));
     assert.ok(isWatch(quiet), JSON.stringify(quiet));
     assert.equal(quiet.recheckAt, null);
     assert.equal(quiet.watch.length, 4);
-    assert.deepEqual(quiet.watch.filter((path) => read.includes(path)), [TABS, ...read.slice(1)]);
+    assert.deepEqual(quiet.watch.filter((path) => read.includes(path)), read, 'the asks stamp, never the tabs folder, which every turn changes (#4017)');
     const config = quiet.watch.find((path) => !read.includes(path)) ?? '';
     assert.notEqual(await kit.files.read(config), undefined, `${config} is the team config`);
     await tabs(kit, ASKING);
     assert.deepEqual(lookOf(await look(kit)), { watch: quiet.watch, recheckAt: kit.clock.now() + 10_000 });
     const off = await team({ enabled: false });
-    assert.deepEqual(lookOf(await look(off)), { watch: quiet.watch, recheckAt: null }, 'a config change can turn it on');
+    assert.deepEqual(lookOf(await look(off)), { watch: [config], recheckAt: null }, 'only a config change can turn it on');
     assert.deepEqual(lookOf(await look(new CliHarness(TEAM))), { watch: [], recheckAt: null }, 'no session: the hand waits for its recheck');
+  });
+
+  it("changes no watched file as another tab's turns start and end, and one as its ask begins, changes and ends (#4017)", async () => {
+    const kit = await team();
+    const quiet = lookOf(await look(kit));
+    assert.ok(isWatch(quiet), JSON.stringify(quiet));
+    const stamps = (): Promise<readonly (string | undefined)[]> => Promise.all(quiet.watch.map((path) => kit.files.stamp(path)));
+    const working: TabNeed = { ...ASKING, state: 'working', kind: null, text: null, task: null };
+    const before = await stamps();
+    await tabs(kit, working, { ...working, state: 'ready' }, working);
+    assert.deepEqual(await stamps(), before);
+    let last = before;
+    for (const need of [ASKING, { ...ASKING, text: 'Bash: teamrig merge T2', task: 'T2' }, working]) {
+      await tabs(kit, need);
+      const now = await stamps();
+      assert.notDeepEqual(now, last, need.text ?? 'the ask ended');
+      last = now;
+    }
   });
 
   it('is off with needsYou.enabled false, and for a tab that is no team session', async () => {

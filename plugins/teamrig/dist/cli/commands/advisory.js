@@ -1,4 +1,4 @@
-import { ADVISORY_ACCEPT_COMMAND, ADVISORY_COLLABORATORS_COMMAND } from "../../composition/advisory-command.js";
+import { ADVISORY_ACCEPT_COMMAND, ADVISORY_COLLABORATORS_COMMAND } from "../../composition/connector-commands.js";
 import { advisoriesOf } from "../../composition/advisories.js";
 import { planCollaborators } from "../../issues/advisory-plan.js";
 import { KIT_NAME } from "../../core/home.js";

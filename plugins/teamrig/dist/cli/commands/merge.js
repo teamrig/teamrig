@@ -53,7 +53,7 @@ export async function merge(args, runtime) {
     const places = deliveryPlaces(delivery, kit.paths);
     const say = logLineOf(runtime, zone);
     const tree = new LeadTree(config);
-    const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), zone, teamRequestsOf(runtime.files, kit.paths, config.priorities, burstRushOf(runtime.files, kit.paths.bursts, runtime.clock)));
+    const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone, teamRequestsOf(runtime.files, kit.paths, config.priorities, burstRushOf(runtime.files, kit.paths.bursts, runtime.clock)));
     await refuseUnderParentLock(runtime, lock, say, zone, 'teamrig merge');
     const branch = runtime.mergeGit.checkoutOf(runtime.cwd)?.branch;
     if (detach) {

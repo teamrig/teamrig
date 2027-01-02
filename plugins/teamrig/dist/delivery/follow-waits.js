@@ -15,6 +15,7 @@ function isFollowWaiter(value) {
         typeof value['purpose'] === 'string' &&
         isTime(value['arrivedAt']) &&
         isStringArray(value['follows']) &&
+        (value['run'] === undefined || typeof value['run'] === 'string') &&
         isWaitingOn(value['waitingOn']));
 }
 function parseWaiter(text) {

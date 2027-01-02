@@ -65,7 +65,7 @@ export async function queueJson(args, runtime) {
     const config = requireConfig(kit, runtime, 'read');
     const { delivery } = config;
     const places = deliveryPlaces(delivery, kit.paths);
-    const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config.open.headroom, lineAdmissionOf(runtime, kit, config), teamZone(config, runtime));
+    const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), teamZone(config, runtime));
     const [state, shares, aside, line] = [await lock.state(), await lock.shares(), await lock.asideShares(), await lock.line()];
     const ledger = parseLedger((await runtime.files.readTail(places.ledger, LEDGER_TAIL_BYTES)) ?? '');
     const ids = [...(state.kind === 'held' ? [state.info.id] : []), ...shares.map((share) => share.id), ...aside.map((share) => share.id), ...line.map((waiter) => waiter.id)];

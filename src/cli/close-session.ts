@@ -25,7 +25,7 @@ export interface Closing {
  * first, closes the tab instead of leaving it on screen as failed (T8281). An end reported failed whose AI CLI is gone
  * all the same is a close like any other.
  */
-export async function closeSession(runtime: CliRuntime, paths: Pick<TeamPaths, 'sessionLog' | 'tabs' | 'closing'>, closing: Closing): Promise<string | undefined> {
+export async function closeSession(runtime: CliRuntime, paths: Pick<TeamPaths, 'sessionLog' | 'tabs' | 'tabAsks' | 'closing'>, closing: Closing): Promise<string | undefined> {
   const { id, closable } = closing;
   const { claude: cli } = closable;
   const ender = enderOf(runtime);
@@ -82,7 +82,7 @@ async function dropMark(runtime: CliRuntime, marks: CloseMarks, id: string): Pro
  * hook, so the file went on naming the ended process as working or ready, and the pane drew a closed session as live
  * (T7746). A failure only warns, as the session is closed and logged by then.
  */
-async function dropTabFile(runtime: CliRuntime, paths: Pick<TeamPaths, 'tabs'>, id: string, pid: number): Promise<void> {
+async function dropTabFile(runtime: CliRuntime, paths: Pick<TeamPaths, 'tabs' | 'tabAsks'>, id: string, pid: number): Promise<void> {
   try {
     await new TabNeedStore(runtime.files, paths).removeOf(id, pid);
   } catch (error) {

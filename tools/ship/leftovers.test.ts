@@ -80,13 +80,17 @@ test('a branch named by a pattern names its task by the first part that starts t
 /** The git runs and the branches GitHub is asked about as `head` merges, with `others` branches of other tasks on origin. */
 function sweepCost(head: string, others: number): { readonly git: string[]; readonly asked: string[]; readonly err: string[] } {
   const names = ['t5-old', 'T5-older', 't5-wip', 't50-other', 'docs-fix', ...Array.from({ length: others }, (_, index) => `t${1000 + index}-x`)];
+  // Each branch has a sha of its own, so a log run shows which branch it read: by its sha, never by its name (T7959).
+  const listed = names.map((name, index) => ({ name, sha: (index + 1).toString(16).padStart(40, '0') }));
   const calls: string[] = [];
   const asked: string[] = [];
   const err: string[] = [];
   const git: Git = (...args) => {
-    calls.push(args[0] === 'log' ? `log ${args.at(-1)?.split('...').at(-1)}` : args.filter(arg => !arg.startsWith('-')).join(' '));
-    if (args[0] === 'for-each-ref') return [`HEAD ${A}`, `main ${A}`, `${head} ${A}`, ...names.map(name => `${name} ${B}`)].join('\n');
-    return args[0] === 'log' && args.at(-1)?.endsWith('/t5-wip') === true ? `\0${C} ${A}\n\nsrc/a.ts` : '';
+    const read = args[0] === 'log' ? args.at(-1)?.split('...').at(-1) : undefined;
+    const branch = listed.find(({ sha }) => sha === read)?.name;
+    calls.push(read !== undefined ? `log ${branch ?? read}` : args.filter(arg => !arg.startsWith('-')).join(' '));
+    if (args[0] === 'for-each-ref') return [`HEAD ${A}`, `main ${A}`, `${head} ${A}`, ...listed.map(({ name, sha }) => `${name} ${sha}`)].join('\n');
+    return branch === 't5-wip' ? `\0${C} ${A}\n\nsrc/a.ts` : '';
   };
   const pullsOf = (branch: string): HeadPull[] => {
     asked.push(branch);
@@ -103,7 +107,7 @@ test('a merge reads the branches of its own task only, at a cost that does not g
       'ls-remote origin refs/heads/t5-new',
       'fetch origin',
       'for-each-ref refs/remotes/origin/',
-      ...['t5-old', 'T5-older', 't5-wip'].map(branch => `log refs/remotes/origin/${branch}`),
+      ...['t5-old', 'T5-older', 't5-wip'].map(branch => `log ${branch}`),
       'push origin t5-old',
       'push origin T5-older',
     ],
@@ -342,6 +346,26 @@ describe('against a real origin', () => {
   test('a branch deleted on origin since the last fetch is pruned, not listed', () => {
     repo.git('--git-dir', origin, 'update-ref', '-d', 'refs/heads/t9-done');
     assert.ok(!readStates(gitIn(repo), 'main', REGENERATED).some(state => state.branch === 't9-done'));
+  });
+
+  test('a branch another fetch prunes while the sweep reads is still read, at the commit listed, and the rest with it (T7959)', () => {
+    const git = gitIn(repo);
+    const sha = shaOf('t6-work');
+    // Every worktree shares origin's refs, so another session's fetch --prune can drop one right after the listing.
+    const pruned: Git = (...args) => {
+      const text = git(...args);
+      if (args[0] === 'for-each-ref') repo.git('update-ref', '-d', 'refs/remotes/origin/t6-work');
+      return text;
+    };
+    const states = readStates(pruned, 'main', REGENERATED);
+    assert.deepEqual(states.map(state => state.branch).sort(), ['t5-new', 't5-old', 't6-work', 't7-merge', 't9-done']);
+    assert.deepEqual(states.find(state => state.branch === 't6-work'), { branch: 't6-work', sha, ahead: 1 });
+  });
+
+  test("the merge queue's own branches are GitHub's to delete, so they are not read or listed (T7959)", () => {
+    repo.git('--git-dir', origin, 'update-ref', 'refs/heads/gh-readonly-queue/main/pr-7-aaa', shaOf('t9-done'));
+    const branches = readStates(gitIn(repo), 'main', REGENERATED).map(state => state.branch);
+    assert.deepEqual(branches.sort(), ['t5-new', 't5-old', 't6-work', 't7-merge', 't9-done']);
   });
 
   test('after t5-new merged, the sweep deletes t5-new, t5-old and the closed head t5-closed on origin, and leaves other tasks alone', () => {

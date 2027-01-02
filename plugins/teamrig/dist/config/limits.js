@@ -39,6 +39,7 @@ export const CONFIG_LIMITS = {
     dedicatedOwners: { maxItems: 32 },
     ownMeetingTeams: { maxItems: 32 },
     pluginDirs: { maxItems: 8, maxLength: 260 },
+    featureHintsDismiss: { maxItems: 64 },
     maxVerifying: { min: 0, max: 100 },
     maxReparks: { min: 0, max: 20 },
     maxSelfMadePerDay: { min: 0, max: 200 },
@@ -155,9 +156,9 @@ export const CONFIG_LIMITS = {
     queueMaxHeavyParallel: { min: 1, max: 64 },
     queueMaxSmallParallel: { min: 1, max: 64 },
     queueHeavyIdleCpuPct: { min: 0, max: 100 },
-    queueBusyIdleCpuPct: { min: 0, max: 100 },
-    queueCpuWaitMinutes: { min: 0, max: 1440 },
     queueAfterAlertMinutes: { min: 1, max: 10_080 },
+    // Under half the CPU, a team's own first step could keep every other one out.
+    hostCpuMaxPct: { min: 50, max: 100 },
     headroomSessionMb: { min: 100, max: 65_536 },
     headroomCommitMaxPct: { min: 50, max: 100 },
     // The owner's own trade-off: a short close frees memory sooner but reopens tabs that only wait on a build (#3768).
