@@ -21,6 +21,10 @@ describe('ciRepeatIn (T8429)', () => {
     ['a quoted program in a shell line', 'other', ['"C:/Program Files/nodejs/npm.cmd" run check'], CHECK],
     ['a separator inside quotes, which ends no command', 'other', ['echo "a && npm test"'], undefined],
     ['an apostrophe, which opens no quote', 'other', ["echo don't && npm run check"], CHECK],
+    ['a push given another kind', 'test', ['git', '-C', 'C:/wt', 'push', 'origin', 'HEAD'], undefined],
+    ['a push after a build in one shell line', 'other', ['npm run build && git push origin HEAD'], undefined],
+    ['a push after a script the repository names', 'other', ['npm run check && git push'], undefined],
+    ['a git command that is no push, before a check', 'other', ['git fetch origin && npm test'], TEST],
     ['no words', 'other', [], undefined],
   ];
   for (const [name, kind, words, expected] of cases) {
