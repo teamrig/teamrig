@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { EXIT_CLEAN, EXIT_FINDINGS, EXIT_USAGE } from '../lib/exit.ts';
@@ -7,6 +7,7 @@ import { runMain } from '../lib/run-main.ts';
 import { isRecord, stringField } from '../lib/guards.ts';
 import { adapterFindings, builtAdapterSides } from './adapter-smoke.ts';
 import { launcherModeFinding, smokeDist, type Runner } from './dist-smoke.ts';
+import { hungGuardFinding, nodeCopyFiles, stretchGuardLimit } from './guard-limit.ts';
 import { spawnRun } from './spawn-run.ts';
 import { scaledLimitMs, withCheckTimeScale } from '../../src/core/time-limit.ts';
 import { folderFault, nodeLauncherFiles } from '../../src/kit/launcher.ts';
@@ -20,7 +21,10 @@ function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-/** Runs the committed dist as an installed plugin, in team `smoke` with an empty kit home. */
+/**
+ * Runs a scratch copy of the built plugin as an installed one, in team `smoke` with an empty kit home. The copy's guards
+ * get a longer limit (guard-limit.ts), so a loaded host fails none of them.
+ */
 async function main(): Promise<number> {
   const plugin = readJson(join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'));
   const version = isRecord(plugin) ? stringField(plugin, 'version') : undefined;
@@ -28,15 +32,20 @@ async function main(): Promise<number> {
     console.log('dist-smoke: plugin.json has no version');
     return EXIT_USAGE;
   }
-  const home = mkdtempSync(join(tmpdir(), 'teamrig-smoke-'));
+  const scratch = mkdtempSync(join(tmpdir(), 'teamrig-smoke-'));
   try {
-    // The smoke times the built hooks on the check's loaded host, so its limit and theirs take the check's time scale.
+    const home = join(scratch, 'home');
+    const copy = join(scratch, 'plugin');
+    mkdirSync(home);
+    cpSync(PLUGIN_ROOT, copy, { recursive: true });
+    // The check's time scale stretches the smoke's own limit and the hooks' git children, not the guard runner's limit.
     const env = withCheckTimeScale({ ...process.env, TEAMRIG_HOME: home, TEAMRIG_TEAM: 'smoke' });
     const run: Runner = (request) => spawnRun(request, { env, cwd: home, timeout: scaledLimitMs(SPAWN_TIMEOUT_MS, env) });
+    const limits = [hungGuardFinding(copy, process.execPath, run, nodeCopyFiles), stretchGuardLimit(copy, nodeCopyFiles)];
     const findings = smokeDist(
       {
         platform: process.platform,
-        pluginRoot: PLUGIN_ROOT,
+        pluginRoot: copy,
         manifest: readJson(join(PLUGIN_ROOT, 'hooks', 'hooks.json')),
         version,
         nodePath: process.execPath,
@@ -44,6 +53,7 @@ async function main(): Promise<number> {
       },
       run,
     );
+    findings.push(...limits.filter((finding) => finding !== undefined));
     const mode = await launcherModeFinding(createGit(process.cwd()));
     if (mode !== undefined) {
       findings.push(mode);
@@ -63,7 +73,7 @@ async function main(): Promise<number> {
     findings.forEach((finding) => console.log(`  ${finding}`));
     return EXIT_FINDINGS;
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(scratch, { recursive: true, force: true });
   }
 }
 

@@ -58,6 +58,15 @@ export const loadTerminal = load;
 `;
 }
 
+/** A stand-in for the built guard runner's limit line. */
+const GUARD_LIMIT = 'export const GUARD_LIMIT_MS = 12_000;\n';
+
+/** A stand-in for the built guard entry: blocks at once, naming the runner's limit, as the real one does when it is over. */
+const GUARD_ENTRY = `import { GUARD_LIMIT_MS } from './guard-runner.js';
+console.error('its push-guard guard gave no answer within ' + GUARD_LIMIT_MS / 1000 + ' s');
+process.exitCode = 2;
+`;
+
 /** The hook command each event runs, named as in the plugin's hooks.json, since dist-smoke picks its sample by command. */
 const COMMANDS: Readonly<Record<string, string>> = {
   SessionStart: 'session-start',
@@ -82,13 +91,16 @@ describe('dist-smoke-cli', () => {
   afterEach(() => repo.remove());
 
   /** A built plugin with the repo's launchers running a stand-in CLI, and hooks that answer each event. */
-  function writePlugin(events: readonly string[], refusedAdapters: readonly string[] = []): void {
+  function writePlugin(events: readonly string[], refusedAdapters: readonly string[] = [], guardLimit: string = GUARD_LIMIT): void {
     repo.write('plugins/teamrig/.claude-plugin/plugin.json', JSON.stringify({ name: 'teamrig', version: VERSION }));
     repo.write('plugins/teamrig/package.json', JSON.stringify({ type: 'module' }));
     repo.write('plugins/teamrig/hooks/hooks.json', manifest(events));
     repo.write('plugins/teamrig/hook.mjs', HOOK);
     const dist: Readonly<Record<string, string>> = {
       'dist/cli/main.js': MAIN,
+      'dist/cli/guard-main.js': GUARD_ENTRY,
+      'dist/cli/guard-runner.js': guardLimit,
+      'dist/cli/guard-worker.js': 'export {};\n',
       'dist/composition/adapters.js': TABLES,
       'dist/composition/loader.js': loaderOf(refusedAdapters),
       'dist/node_modules/@scope/dep/index.js': 'export const dep = 1;\n',
@@ -144,6 +156,22 @@ describe('dist-smoke-cli', () => {
       );
       rmSync(join(repo.dir, 'plugins', 'teamrig'), { recursive: true, force: true });
     }
+  });
+
+  it('lists a build whose guards run at another limit, and leaves the built plugin as it was', () => {
+    const built = 'export const GUARD_LIMIT_MS = 20_000;\n';
+    writePlugin(['SessionStart', 'PreToolUse', 'UserPromptSubmit', 'Stop'], [], built);
+    chmodSync(join(repo.dir, ...POSIX_LAUNCHER.split('/')), 0o755);
+    repo.git('add', '-A');
+    repo.git('update-index', '--chmod=+x', POSIX_LAUNCHER);
+    const result = repo.run(CLI, [], { ComSpec: undefined });
+    assert.equal(result.status, 1, `${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, new RegExp(`^dist-smoke: 2 problem\\(s\\) on ${process.platform}:$`, 'm'));
+    assert.match(result.stdout, /^ {2}a guard that never answers: expected a block \(exit 2\) at 12 s, got exit 2: .* within 20 s$/m);
+    assert.match(result.stdout, /^ {2}dist\/cli\/guard-runner\.js: expected the line .* got 20_000; rebuild the dist$/m);
+    const dist = join(repo.dir, 'plugins', 'teamrig', 'dist', 'cli');
+    assert.equal(readFileSync(join(dist, 'guard-runner.js'), 'utf8'), built);
+    assert.equal(readFileSync(join(dist, 'guard-worker.js'), 'utf8'), 'export {};\n');
   });
 
   it('exits 2 when plugin.json declares no version', () => {

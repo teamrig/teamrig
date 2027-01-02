@@ -19,6 +19,7 @@ import {
   type InstallRunner,
   type ScratchProcessPorts,
 } from './fresh-install.ts';
+import { nodeCopyFiles, stretchGuardLimit } from './guard-limit.ts';
 import { spawnRun } from './spawn-run.ts';
 
 /** This machine's processes, for the wait on what the run left running; an end sweeps the process's whole tree on Windows. */
@@ -52,7 +53,12 @@ async function main(): Promise<number> {
     };
     const env = installEnv(input, process.env);
     const run: InstallRunner = (request, cwd) => spawnRun(request, { env, cwd, timeout: 120_000 });
-    const report = freshInstall(input, run, (plugin) => JSON.parse(readFileSync(join(plugin, 'hooks', 'hooks.json'), 'utf8')));
+    const report = freshInstall(
+      input,
+      run,
+      (plugin) => JSON.parse(readFileSync(join(plugin, 'hooks', 'hooks.json'), 'utf8')),
+      (plugin) => stretchGuardLimit(plugin, nodeCopyFiles),
+    );
     // The check owns what its steps start: the session start's hidden kit copy outlives the hook (T7129).
     const waited = await awaitScratchProcesses(home, process.platform, scratchPorts());
     [...report.log, ...waited.log].forEach((line) => console.log(`  ${line}`));

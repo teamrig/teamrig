@@ -321,8 +321,14 @@ function hookPayload(event: string, project: string): string {
 /**
  * Runs the first run step by step and stops at the first failed one, since each needs the one before; then,
  * with the team set up, fires every hook of the cloned plugin in the new project, each of which must exit 0.
+ * `stretchLimit` first gives the clone's guards the smokes' longer limit (guard-limit.ts), or says why it cannot.
  */
-export function freshInstall(input: InstallInput, run: InstallRunner, readManifest: (plugin: string) => unknown): InstallReport {
+export function freshInstall(
+  input: InstallInput,
+  run: InstallRunner,
+  readManifest: (plugin: string) => unknown,
+  stretchLimit: (plugin: string) => string | undefined,
+): InstallReport {
   const log: string[] = [];
   for (const step of installSteps(input)) {
     const result = run(step.request, step.cwd);
@@ -334,6 +340,10 @@ export function freshInstall(input: InstallInput, run: InstallRunner, readManife
   }
   const { plugin, project } = layoutOf(input.home);
   const { commands, findings } = hookCommandsOf(readManifest(plugin), plugin);
+  const limit = stretchLimit(plugin);
+  if (limit !== undefined) {
+    findings.push(limit);
+  }
   for (const { event, args } of commands) {
     const step: InstallStep = { label: `${event} hook (${args.slice(1).join(' ')})`, request: { file: input.nodePath, args, input: hookPayload(event, project) }, cwd: project };
     const result = run(step.request, step.cwd);
