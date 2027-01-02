@@ -12,7 +12,6 @@ import { HeldWakes } from '../delivery/held-wakes.ts';
 import { HostLock, type HostLockPorts } from '../delivery/host-lock.ts';
 import { MemoryGate } from '../delivery/memory-gate.ts';
 import { PIPELINE_FREEZES_LOCK_TTL_MS } from '../delivery/pipeline-freezes.ts';
-import type { RequestSource } from '../delivery/process-request.ts';
 import type { ResetTime } from '../delivery/schedule.ts';
 import type { TimeZone } from '../core/zone.ts';
 import { TabHolds, tabHoldsDir } from '../sessions/tab-holds.ts';
@@ -60,6 +59,12 @@ export function heldWakesOf(runtime: Pick<CliRuntime, 'cpu'> & LockRuntime, lock
 }
 
 /**
+ * What a step that waits in line brings: where it reads its request again (T4082, `teamRequestsOf`), and the notice that
+ * tells the person of a long wait (T4594, `waitNoticeOf`).
+ */
+export type WaiterPorts = Pick<HostLockPorts, 'requests' | 'waitNotice'>;
+
+/**
  * The host lock at `path`, held by this process for `delivery.queue.lockTtlMinutes`; a holder whose process ended is
  * stale. Every step that takes it or shares the host passes its memory gate first: free memory over
  * `delivery.queue.memoryFloorMb` plus the step's reserve (`heavyReserveMb` at least for a step that takes the lock),
@@ -69,8 +74,8 @@ export function heldWakesOf(runtime: Pick<CliRuntime, 'cpu'> & LockRuntime, lock
  * heavy one only while `delivery.queue.heavyIdleCpuPct` of the host's CPU is idle, and a step of one of
  * `delivery.queue.allCoreKinds` never another such step; no step starts while more than `host.cpuMaxPct` of the CPU is
  * used ({@link cpuCeilingOf}). A waiter's ticket says what it waits
- * on with the times on `zone`'s clock. A step that waits in line reads its request again from `requests`, when given
- * (T4082): a command that queues a step passes its team's (`teamRequestsOf`), one that only reads the line none.
+ * on with the times on `zone`'s clock. A command whose step waits in line gives `waiter` ({@link WaiterPorts}); one that
+ * only reads the line none.
  */
 export function hostLockOf(
   runtime: HostLockRuntime,
@@ -79,7 +84,7 @@ export function hostLockOf(
   room: HostRoomConfig,
   admission: AdmissionSource,
   zone: TimeZone,
-  requests?: RequestSource,
+  waiter: WaiterPorts = {},
 ): HostLock {
   const tabs = new TabHolds(tabHoldsDir(path), runtime);
   const memory = new MemoryGate(runtime.memory, runtime.sleep, { floorMb: queue.memoryFloorMb, heavyReserveMb: queue.heavyReserveMb, commitMaxPct: room.open.headroom.commitMaxPct }, () => tabs.live());
@@ -90,7 +95,7 @@ export function hostLockOf(
     ceiling: cpuCeilingOf(runtime, path, room),
     heldWakes: heldWakesOf(runtime, path, room),
     admission,
-    ...(requests === undefined ? {} : { requests }),
+    ...waiter,
     ...(runtime.ticketReads === undefined ? {} : { ticketReads: runtime.ticketReads }),
   });
 }
@@ -148,9 +153,9 @@ export function pipelineFreezesLockOf(runtime: LockRuntime, path: string, zone: 
 
 /**
  * What gates a lock that guards steps: the memory gate, the CPU gate for a heavy step, the rules its line is ordered
- * by, where a waiting step reads its request again, and the ticket reads it shares with the steps beside it.
+ * by, what a waiting step brings, and the ticket reads it shares with the steps beside it.
  */
-type StepGates = Pick<HostLockPorts, 'memory' | 'cpu' | 'ceiling' | 'heldWakes' | 'admission' | 'requests' | 'ticketReads'>;
+type StepGates = WaiterPorts & Pick<HostLockPorts, 'memory' | 'cpu' | 'ceiling' | 'heldWakes' | 'admission' | 'ticketReads'>;
 
 /** The steps waiting on the tasks they follow (T3461), beside the host lock at `lockPath`. */
 export function followWaitsOf(runtime: LockRuntime, lockPath: string): FollowWaits {

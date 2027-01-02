@@ -65,6 +65,7 @@ import {
   type ShipToolRead,
 } from '../ship-role-check.ts';
 import { postUrgentLine } from '../urgent-line.ts';
+import { waitNoticeOf } from '../wait-notice.ts';
 import { linkedInstallCheck } from '../../worktree/linked-install.ts';
 import { arrivedAtOf, claimedOf, detachedIdOf, detachedPlacesOf, detachedReporting, detachedRunIdOf, refuseAdopted, reportError, startDetached, unwatched, UNREPORTED, type DetachedPlaces, type Reporting } from './detached-run.ts';
 import { envSession, markedSessionOf } from './hook-input.ts';
@@ -776,7 +777,7 @@ export async function queue(given: ParsedArgs, runtime: CliRuntime): Promise<Exi
   const maxRunMinutes = maxRunMinutesOf(args, delivery.queue, small);
   const places = deliveryPlaces(delivery, kit.paths);
   const requests = teamRequestsOf(runtime.files, kit.paths, config.priorities, burstRushOf(runtime.files, kit.paths.bursts, runtime.clock));
-  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone, requests);
+  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone, { requests, waitNotice: waitNoticeOf(runtime, kit, config, places.hostLock, zone) });
   const parent = await parentLockOf(runtime, lock, say);
   const session = await sessionOf(args, runtime, kit, await rosterOf(runtime, kit, config), parent);
   const gate: StartGate = { cutoffUtc: delivery.schedule.queueCutoffUtc, pipelineFreezes: places.pipelineFreezes, kind: request.kind, zone, shipTool: shipToolCheckOf(runtime, kit, config, words, request.kind, detachedId !== undefined) };

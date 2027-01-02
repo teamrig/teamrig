@@ -401,7 +401,8 @@ describe('teamrig queue', () => {
     await kit.files.write(PIPELINE_FREEZES, pipelineFreezes({ from: '2030-01-08T10:30:00.000Z' }));
     const result = await kit.run(BUILD, { steps, sessionProcesses: otherRuns() });
     assert.deepEqual(result.stdout.at(-1), `REFUSED ${FROZEN}`);
-    const refusal = buildRefused('2030-01-08T10:40:04.000Z', 40 * MINUTE + FIRST_IN_LINE_POLL_MS + CPU_READ_GAP_MS, 'refused', FROZEN);
+    // The two wait notices of a 40 minute wait (T4594) each take a lock id before the record does.
+    const refusal = { ...buildRefused('2030-01-08T10:40:04.000Z', 40 * MINUTE + FIRST_IN_LINE_POLL_MS + CPU_READ_GAP_MS, 'refused', FROZEN), id: 'id-4' };
     assert.deepEqual([steps.ran, kit.files.get(LOCK), ledgerOf(kit)], [[], undefined, [refusal]]);
   });
 

@@ -15,6 +15,7 @@ import { EXIT, RefusedError, type CliRuntime, type ExitCode } from '../runtime.t
 import { hiddenVariablesOf } from '../secret-env.ts';
 import { credentialFreeHooks } from '../../deploy/hooks.ts';
 import { stoppableHooks, stoppableLock, stoppableSleep, stoppedWhileWaiting, unlessStopped, watchStarters } from '../stoppable.ts';
+import { waitNoticeOf } from '../wait-notice.ts';
 
 /** What a deploy that pulls nothing restarts, why, and the command that does it. */
 interface RedeployParts {
@@ -58,7 +59,7 @@ export async function deploy(args: ParsedArgs, runtime: CliRuntime): Promise<Exi
   const { delivery, budget } = config;
   const places = deliveryPlaces(delivery, kit.paths);
   const say = logLineOf(runtime, zone);
-  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone);
+  const lock = hostLockOf(runtime, places.hostLock, delivery.queue, config, lineAdmissionOf(runtime, kit, config), zone, { waitNotice: waitNoticeOf(runtime, kit, config, places.hostLock, zone) });
   await refuseUnderParentLock(runtime, lock, say, zone, 'teamrig deploy');
   const watching = await watchStarters(runtime, say);
   try {
