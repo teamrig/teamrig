@@ -15,6 +15,16 @@ export function waitsLetGoOn({ waits, decided = null, answer = null }: MoveFacts
 }
 
 /**
+ * In progress, verifying (its work shipped, whatever an older register's row says of its start) or waiting after it
+ * started: a task past its plan, which can wait on another. One set back to open is not started again, though
+ * `startedAt` keeps its first start for the cycle time. The status rules and the wake's `canGoOn` both read this, so
+ * a task a wake calls startable is never one `set --status waiting --waits task:...` refuses as not started (T7862).
+ */
+export function hasStarted(task: Pick<Task, 'status' | 'startedAt'>): boolean {
+  return task.status === 'in-progress' || task.status === 'verifying' || (task.status === 'waiting' && task.startedAt !== null);
+}
+
+/**
  * True when nothing holds the task back: its waits let it go on and every task it comes after finished. Plan order and
  * the WIP rule both read this, so a task the list ranks as able to move is one the rule counts. A cleared or answered
  * wait holds nothing: its owner only has to set the next status, and ranking it low would hide the work most ready to
