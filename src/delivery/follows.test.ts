@@ -5,7 +5,7 @@ import { defaultFollows, followReadiness, isLanded, type FollowedTask, type Foll
 const SET_AT = '2026-11-17T08:00:00.000Z';
 
 function task(id: string, status: FollowedTask['status'], after: readonly string[] = []): FollowedTask {
-  return { id, status, statusAt: SET_AT, after };
+  return { id, owner: 'dev', status, statusAt: SET_AT, after };
 }
 
 function lookOf(tasks: readonly FollowedTask[], follows: readonly string[], extra: Partial<FollowLook> = {}): FollowLook {
@@ -58,8 +58,8 @@ describe('followReadiness', () => {
       kind: 'wait',
       reason: 'waiting on T2 (waiting), T3 (in-progress) to land, not yet in line',
       pending: [
-        { id: 'T2', status: 'waiting' },
-        { id: 'T3', status: 'in-progress' },
+        { id: 'T2', status: 'waiting', owner: 'dev' },
+        { id: 'T3', status: 'in-progress', owner: 'dev' },
       ],
     });
   });
@@ -79,7 +79,7 @@ describe('followReadiness', () => {
   it("reads a moved id as the task it moved to", () => {
     const moved = task('T7', 'waiting');
     const look = lookOf([], ['T2'], { task: (id) => (id === 'T2' || id === 'T7' ? moved : undefined) });
-    assert.deepEqual(followReadiness(look), { kind: 'wait', reason: 'waiting on T7 (waiting) to land, not yet in line', pending: [{ id: 'T7', status: 'waiting' }] });
+    assert.deepEqual(followReadiness(look), { kind: 'wait', reason: 'waiting on T7 (waiting) to land, not yet in line', pending: [{ id: 'T7', status: 'waiting', owner: 'dev' }] });
   });
 
   it('refuses a cycle of after-links back to its own task', () => {

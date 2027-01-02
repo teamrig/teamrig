@@ -25,7 +25,7 @@ function storeOf(clock = new FakeClock(START), options: { readonly pid?: number;
 
 const STEP = { session: 'dev', purpose: 'heavy: T5 merge', arrivedAt: START, follows: ['T3'] };
 const REQUEST: FollowWaitRequest = { ...STEP, pollMs: 30_000, alertAfterMs: 120 * MINUTE };
-const WAITING: FollowReadiness = { kind: 'wait', reason: 'waiting on T3 (waiting) to land, not yet in line', pending: [{ id: 'T3', status: 'waiting' }] };
+const WAITING: FollowReadiness = { kind: 'wait', reason: 'waiting on T3 (waiting) to land, not yet in line', pending: [{ id: 'T3', status: 'waiting', owner: 'dev' }] };
 
 /** Hooks whose look answers each reading in turn, the last one for ever after. */
 function hooksOf(answers: readonly FollowReadiness[], extra: Partial<FollowWaitHooks> = {}) {
@@ -96,7 +96,7 @@ describe('waitForFollows', () => {
 
   it('waits each poll while a task has not landed, telling each new reason once, then goes and leaves no record', async () => {
     const { clock, waits } = storeOf();
-    const later: FollowReadiness = { kind: 'wait', reason: 'waiting on T3 (in-progress) to land, not yet in line', pending: [{ id: 'T3', status: 'in-progress' }] };
+    const later: FollowReadiness = { kind: 'wait', reason: 'waiting on T3 (in-progress) to land, not yet in line', pending: [{ id: 'T3', status: 'in-progress', owner: 'dev' }] };
     const { hooks, told } = hooksOf([WAITING, WAITING, later, { kind: 'go' }]);
     const listed: string[] = [];
     const watched: FollowWaitHooks = {

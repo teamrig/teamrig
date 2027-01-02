@@ -7,13 +7,15 @@ import type { StepKind } from './process-request.ts';
  * planned after another one never runs first, and is not queued again by hand once the first one lands.
  */
 
-/** What the wait reads of a followed task: its status, when that was set, and the tasks it follows in turn. */
-export type FollowedTask = Pick<Task, 'id' | 'status' | 'statusAt' | 'after'>;
+/** What the wait reads of a followed task: its owner, its status, when that was set, and the tasks it follows in turn. */
+export type FollowedTask = Pick<Task, 'id' | 'owner' | 'status' | 'statusAt' | 'after'>;
 
 /** A followed task not landed yet, as the step's waiting line names it. */
 export interface PendingFollow {
   readonly id: string;
   readonly status: TaskStatus;
+  /** The session whose task it is, who alone can land it. */
+  readonly owner: string;
 }
 
 export type FollowReadiness =
@@ -115,7 +117,7 @@ export function followReadiness(look: FollowLook): FollowReadiness {
   if (cycle !== undefined) {
     return { kind: 'refuse', reason: `its after-links run in a cycle (${cycle.join(' after ')}), so no task in it lands first: drop one of them` };
   }
-  const pending = tasks.filter((task) => !isLanded(task, look.mergedAt(task.id))).map(({ id, status }) => ({ id, status }));
+  const pending = tasks.filter((task) => !isLanded(task, look.mergedAt(task.id))).map(({ id, status, owner }) => ({ id, status, owner }));
   if (pending.length === 0) {
     return { kind: 'go' };
   }
