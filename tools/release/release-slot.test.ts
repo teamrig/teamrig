@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { profileFor, readProfiles, type RepoProfile } from '../ship/repos.ts';
 import { parseChannels, readChannels } from './channels.ts';
+import { HOLD_LABEL } from './release-hold.ts';
 import type { Fetch } from './release-merge.ts';
 import { SLOT_WAIT_CAP_SECONDS, SLOT_WAIT_MARGIN_SECONDS, holdWaitSeconds, slotCommand, slotDecision, slotWaitSeconds } from './release-slot.ts';
 
@@ -21,6 +22,7 @@ const NOW = new Date('2026-11-22T07:30:00Z');
 const OPEN = `/pulls?state=open&base=main&head=${encodeURIComponent(`acme:${HEAD}`)}&per_page=100`;
 const CLOSED = `/pulls?state=closed&base=main&head=${encodeURIComponent(`acme:${HEAD}`)}&sort=updated&direction=desc&per_page=100`;
 const RUNS = `/actions/workflows/ci.yml/runs?branch=${encodeURIComponent(HEAD)}&per_page=1`;
+const eventsPath = (page: number): string => `/issues/12/events?per_page=100&page=${page}`;
 
 /** A fake repository reader answering by path, recording each path read. */
 function reader(answers: Readonly<Record<string, unknown>>) {
@@ -35,7 +37,7 @@ function reader(answers: Readonly<Record<string, unknown>>) {
 
 const quiet = (over: Readonly<Record<string, unknown>> = {}) =>
   reader({
-    [OPEN]: [{ number: 12, head: { sha: SHA } }],
+    [OPEN]: [{ number: 12, head: { sha: SHA }, labels: [] }],
     [CLOSED]: [{ number: 11, merged_at: '2026-11-21T19:30:00Z' }],
     [RUNS]: { workflow_runs: [{ head_sha: SHA, created_at: '2026-11-21T20:00:00Z' }] },
     ...over,
@@ -77,8 +79,36 @@ describe('slotDecision', () => {
   });
 
   it('runs nothing when ci already started on this head in this slot, and waits for nothing', async () => {
-    const decision = await slotDecision(quiet({ [RUNS]: { workflow_runs: [{ head_sha: SHA, created_at: '2026-11-22T07:01:00Z' }] } }).get, BRANCH, CHANNELS, NOW);
+    const decision = await slotDecision(quiet({ [RUNS]: { workflow_runs: [{ head_sha: SHA, created_at: '2026-11-22T07:01:00Z' }] }, [eventsPath(1)]: [] }).get, BRANCH, CHANNELS, NOW);
     assert.deepEqual(decision, { dispatch: false, reason: `ci already started on \`${SHA}\` in the 09:00 slot: its end decides`, odd: false, waitSeconds: 0 });
+  });
+
+  it("runs nothing and waits for nothing while a maintainer's label holds the release, reading no further", async () => {
+    const fake = quiet({ [OPEN]: [{ number: 12, head: { sha: SHA }, labels: [{ name: HOLD_LABEL }] }] });
+    const decision = await slotDecision(fake.get, BRANCH, CHANNELS, NOW);
+    assert.ok(!decision.dispatch);
+    assert.match(decision.reason, /a maintainer holds it/);
+    assert.deepEqual([decision.odd, decision.waitSeconds], [false, 0]);
+    assert.deepEqual(fake.read, [OPEN]);
+  });
+
+  const startedInSlot = { [RUNS]: { workflow_runs: [{ head_sha: SHA, created_at: '2026-11-22T07:01:00Z' }] } };
+  const unlabeled = (at: string) => ({ event: 'unlabeled', label: { name: HOLD_LABEL }, created_at: at });
+
+  it('runs ci again in the slot it already ran in once the hold was lifted after that start, not before it', async () => {
+    const after = await slotDecision(quiet({ ...startedInSlot, [eventsPath(1)]: [unlabeled('2026-11-22T07:20:00Z')] }).get, BRANCH, CHANNELS, NOW);
+    assert.deepEqual(after, { dispatch: true, reason: `ci runs on \`${SHA}\` again: a maintainer's hold was lifted after its last start` });
+    const before = await slotDecision(quiet({ ...startedInSlot, [eventsPath(1)]: [unlabeled('2026-11-22T07:00:30Z')] }).get, BRANCH, CHANNELS, NOW);
+    assert.equal(before.dispatch, false);
+  });
+
+  it('reads the issue events to their last page, and throws past ten full pages or on another shape', async () => {
+    const full = Array.from({ length: 100 }, () => ({ event: 'renamed' }));
+    const second = quiet({ ...startedInSlot, [eventsPath(1)]: full, [eventsPath(2)]: [unlabeled('2026-11-22T07:20:00Z')] });
+    assert.equal((await slotDecision(second.get, BRANCH, CHANNELS, NOW)).dispatch, true);
+    const endless = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [eventsPath(index + 1), full]));
+    await assert.rejects(slotDecision(quiet({ ...startedInSlot, ...endless }).get, BRANCH, CHANNELS, NOW), /issue events page past 1000/);
+    await assert.rejects(slotDecision(quiet({ ...startedInSlot, [eventsPath(1)]: {} }).get, BRANCH, CHANNELS, NOW), /issue event list is not a list/);
   });
 
   it('replays release pull request #2799: held at 15:30Z, its wait ends inside the 16:00Z slot, which runs ci with no other event', async () => {
@@ -139,7 +169,7 @@ describe('slotWaitSeconds', () => {
   });
 
   it('throws on answers of another shape', async () => {
-    await assert.rejects(slotDecision(quiet({ [OPEN]: [{ number: 12, head: { sha: 'abc' } }] }).get, BRANCH, CHANNELS, NOW), /head\.sha is not a commit sha/);
+    await assert.rejects(slotDecision(quiet({ [OPEN]: [{ number: 12, head: { sha: 'abc' }, labels: [] }] }).get, BRANCH, CHANNELS, NOW), /head\.sha is not a commit sha/);
     await assert.rejects(slotDecision(quiet({ [RUNS]: {} }).get, BRANCH, CHANNELS, NOW), /workflow run list is not a list/);
     await assert.rejects(slotDecision(quiet({ [RUNS]: { workflow_runs: [{ head_sha: SHA, created_at: 'soon' }] } }).get, BRANCH, CHANNELS, NOW), /created_at is not a time/);
   });
@@ -175,7 +205,7 @@ describe('slotCommand', () => {
     const tokens: string[] = [];
     const printed: string[] = [];
     const answers = {
-      [OPEN]: [{ number: 12, head: { sha: SHA } }],
+      [OPEN]: [{ number: 12, head: { sha: SHA }, labels: [] }],
       [CLOSED]: [],
       [RUNS]: { workflow_runs: [] },
     };
@@ -198,7 +228,7 @@ describe('slotCommand', () => {
   });
 
   it('writes the wait, and says it in the summary, when the clock holds the release', async () => {
-    const answers = { [OPEN]: [{ number: 12, head: { sha: SHA } }], [CLOSED]: [{ number: 11, merged_at: '2026-11-22T07:05:00Z' }] };
+    const answers = { [OPEN]: [{ number: 12, head: { sha: SHA }, labels: [] }], [CLOSED]: [{ number: 11, merged_at: '2026-11-22T07:05:00Z' }] };
     const code = await slotCommand({ ...env, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary }, { profiles: PROFILES, fetchFn: fetchOf(answers, []), channels: CHANNELS, now: NOW, out: () => undefined });
     assert.equal(code, 0);
     assert.equal(readFileSync(output, 'utf8'), 'dispatch=false\nwait=9060\n');

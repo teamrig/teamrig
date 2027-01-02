@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { describe, it } from 'node:test';
 import type { JsonRecord } from '../lib/guards.ts';
+import { HOLD_LABEL } from './release-hold.ts';
 import {
   ACTIONS_APP_ID,
   appJwt,
@@ -64,6 +65,7 @@ const pull = (over: JsonRecord = {}): JsonRecord => ({
   user: { login: 'teamrig-release-pr[bot]' },
   base: { ref: 'main', repo: { full_name: REPO } },
   head: { ref: TARGET.head, sha: SHA, repo: { full_name: REPO } },
+  labels: [{ name: 'autorelease: pending' }],
   ...over,
 });
 
@@ -155,6 +157,30 @@ describe('releaseGate', () => {
     assert.deepEqual(outcome, { kind: 'held', reason: 'a preview release already merged in the 09:00 slot' });
     assert.deepEqual(asked, [new Date(LAST_MERGE)]);
     assert.deepEqual(filesAsked, []);
+  });
+
+  it("pauses a release a maintainer's label holds, before it asks the clock or the files check", async () => {
+    const asked: string[] = [];
+    const outcome = await gateOf(
+      passing().on('GET', `/repos/${REPO}/pulls/12`, pull({ labels: [{ name: 'autorelease: pending' }, { name: HOLD_LABEL }] })),
+      () => {
+        asked.push('files');
+        return null;
+      },
+      () => {
+        asked.push('clock');
+        return 'a preview release already merged in the 09:00 slot';
+      },
+    );
+    assert.equal(outcome.kind, 'paused', JSON.stringify(outcome));
+    assert.match('reason' in outcome ? outcome.reason : '', /a maintainer holds it with the label `release: hold`/);
+    assert.deepEqual(asked, []);
+  });
+
+  it('refuses a pull request whose labels it cannot read, never taking them for no hold', async () => {
+    for (const labels of [undefined, null, [{ name: 7 }]]) {
+      assert.match(await refusal(passing().on('GET', `/repos/${REPO}/pulls/12`, pull({ labels }))), /^the gate could not finish: GitHub's pull\.labels/);
+    }
   });
 
   it('asks the clock with no merge when the release branch never merged', async () => {
@@ -317,26 +343,45 @@ describe('mergeRelease', () => {
     new FakeGitHub()
       .on('GET', `/repos/${REPO}/installation`, { id: 9 })
       .on('POST', '/app/installations/9/access_tokens', { token: 'install-token' })
+      .on('GET', `/repos/${REPO}/pulls/12`, pull())
       .on('PUT', `/repos/${REPO}/pulls/12/merge`, { merged: true, sha: 'c'.repeat(40) })
       .on('POST', `/repos/${REPO}/issues/12/comments`, { id: 1 })
       .on('DELETE', '/installation/token', null);
 
   const merge = (github: FakeGitHub) => mergeRelease(target, key, { api: github.api, nowSeconds: () => 1_000 });
 
-  it('mints a token for this repository alone, merges the pinned head by rebase, comments, then revokes the token', async () => {
+  it('mints a token for this repository alone, reads the hold, merges the pinned head by rebase, comments, then revokes the token', async () => {
     const github = app();
     assert.deepEqual(await merge(github), { kind: 'merged', sha: 'c'.repeat(40), commented: true, revoked: true });
     assert.deepEqual(
       github.calls.map((call) => `${call.method} ${call.path}`),
-      [`GET /repos/${REPO}/installation`, 'POST /app/installations/9/access_tokens', `PUT /repos/${REPO}/pulls/12/merge`, `POST /repos/${REPO}/issues/12/comments`, 'DELETE /installation/token'],
+      [
+        `GET /repos/${REPO}/installation`,
+        'POST /app/installations/9/access_tokens',
+        `GET /repos/${REPO}/pulls/12`,
+        `PUT /repos/${REPO}/pulls/12/merge`,
+        `POST /repos/${REPO}/issues/12/comments`,
+        'DELETE /installation/token',
+      ],
     );
-    const [installation, mint, put, comment, revoke] = github.calls;
+    const [installation, mint, read, put, comment, revoke] = github.calls;
     assert.notEqual(installation?.token, 'install-token');
     assert.equal(mint?.token, installation?.token);
     assert.deepEqual(mint?.body, { repositories: ['tool'], permissions: { contents: 'write', pull_requests: 'write' } });
     assert.deepEqual(put?.body, { sha: SHA, merge_method: 'rebase' });
     assert.deepEqual(comment?.body, { body: mergeComment(target) });
-    assert.ok([put, comment, revoke].every((call) => call?.token === 'install-token'));
+    assert.ok([read, put, comment, revoke].every((call) => call?.token === 'install-token'));
+  });
+
+  it('merges nothing when a hold was set after the gate, or cannot be read, and still revokes the token', async () => {
+    const held = app().on('GET', `/repos/${REPO}/pulls/12`, pull({ labels: [{ name: HOLD_LABEL }] }));
+    const unread = app().on('GET', `/repos/${REPO}/pulls/12`, new Error('GitHub answered GET /repos/acme/tool/pulls/12 with 502'));
+    for (const [github, reason] of [[held, /a maintainer holds it/], [unread, /^its hold could not be read: GitHub answered GET .* with 502$/]] as const) {
+      const outcome = await merge(github);
+      assert.ok(outcome.kind === 'refused' && outcome.revoked, JSON.stringify(outcome));
+      assert.match(outcome.reason, reason);
+      assert.ok(!github.calls.some((call) => call.method === 'PUT'));
+    }
   });
 
   it('refuses a merge GitHub rejects and still revokes the token', async () => {

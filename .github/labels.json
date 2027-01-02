@@ -20,6 +20,7 @@
     { "name": "needs-format", "color": "e99695", "description": "State: a section of the issue form is missing or empty" },
     { "name": "duplicate", "color": "cfd3d7", "description": "State: another issue or pull request already covers this" },
     { "name": "teamrig", "color": "5319e7", "description": "State: accepted, so teamrig imports it as a task" },
+    { "name": "release: hold", "color": "b60205", "description": "State: a maintainer holds this release pull request until the label is off" },
     { "name": "good first issue", "color": "7057ff", "description": "Good for newcomers" },
     { "name": "help wanted", "color": "008672", "description": "Extra attention is needed" }
   ]

@@ -141,6 +141,13 @@ describe('gateCommand', () => {
     assert.equal(readFileSync(summary, 'utf8'), 'Release merge gate held: held since 2026-11-22T07:10:00.000Z\n');
   });
 
+  it("exits 0 with held=false when a maintainer's label pauses the release, so no slot is waited for", async () => {
+    const code = await run(gateAnswering({ kind: 'paused', reason: 'a maintainer holds it' }));
+    assert.equal(code, 0);
+    assert.equal(readFileSync(output, 'utf8'), 'pass=false\nheld=false\n');
+    assert.equal(readFileSync(summary, 'utf8'), 'Release merge gate paused: a maintainer holds it\n');
+  });
+
   it('throws before the gate runs on a missing output file, a malformed run id or a repository with no release', async () => {
     const gate = gateAnswering({ kind: 'stale', reason: 'unused' });
     await assert.rejects(run(gate, { GITHUB_STEP_SUMMARY: '' }), /GITHUB_STEP_SUMMARY is not set/);
