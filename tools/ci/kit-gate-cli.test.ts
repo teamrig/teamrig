@@ -128,11 +128,11 @@ describe('kit-gate-cli', () => {
     releases.remove();
   });
 
-  /** Runs the gate on the checkout against `pins`, its scratch root made in `temp`. */
-  function gate(pins: readonly { readonly version: string; readonly commit: string }[]): ReturnType<TempRepo['run']> {
+  /** Runs the gate on the checkout against `pins`, its scratch root made in `temp`, with `more` options. */
+  function gate(pins: readonly { readonly version: string; readonly commit: string }[], ...more: readonly string[]): ReturnType<TempRepo['run']> {
     const file = join(checkout.outside, 'pins.json');
     writeFileSync(file, JSON.stringify({ from: pins }));
-    return checkout.run(CLI, ['--pins', file, '--repo', releases.dir], { TEMP: temp, TMP: temp, TMPDIR: temp });
+    return checkout.run(CLI, ['--pins', file, '--repo', releases.dir, ...more], { TEMP: temp, TMP: temp, TMPDIR: temp });
   }
 
   it('installs the built release fresh, upgrades from the pinned one and rolls back, through the launcher, and removes every home', () => {
@@ -151,6 +151,28 @@ describe('kit-gate-cli', () => {
     assert.match(result.stdout, /^ {4}exit 2 claude-code's guard on the changed install \(\d+\.\d s\)$/m);
     assert.match(result.stdout, new RegExp(`^kit-gate: 0\\.2\\.0 installs, upgrades from 0\\.1\\.0 and rolls back, through the kit launcher on ${process.platform}$`, 'm'));
     assert.deepEqual(readdirSync(temp), []);
+  });
+
+  it("makes only its shard's runs: the fresh install on one, the upgrade on the other (T8001)", () => {
+    writePlugin(checkout, '0.2.0');
+    const pins = [{ version: '0.1.0', commit: released }];
+    const [first, second] = [gate(pins, '--shard', '1/2'), gate(pins, '--shard', '2/2')];
+    assert.equal(first.status, 0, `${first.stdout}${first.stderr}`);
+    assert.equal(second.status, 0, `${second.stdout}${second.stderr}`);
+    assert.deepEqual(first.stdout.match(/^ {2}run .+$/gm), ['  run fresh 0.2.0']);
+    assert.deepEqual(second.stdout.match(/^ {2}run .+$/gm), ['  run 0.1.0 -> 0.2.0 -> back']);
+    assert.match(second.stdout, new RegExp(`^kit-gate: 0\\.2\\.0 upgrades from 0\\.1\\.0 and rolls back, through the kit launcher on ${process.platform}$`, 'm'));
+    assert.deepEqual(readdirSync(temp), []);
+  });
+
+  it('exits 2 for a shard that is none or that holds no run, before it clones or installs anything', () => {
+    writePlugin(checkout, '0.2.0');
+    const pins = [{ version: '0.1.0', commit: released }];
+    const [none, empty] = [gate(pins, '--shard', '3/2'), gate(pins, '--shard', '3/3')];
+    assert.equal(none.status, EXIT_USAGE, none.stderr);
+    assert.equal(none.stdout, 'kit-gate: --shard needs <i>/<n> with 1 <= i <= n, not "3/2"\n');
+    assert.equal(empty.status, EXIT_USAGE, empty.stderr);
+    assert.equal(empty.stdout, 'kit-gate: shard 3/3 holds none of the 2 runs\n');
   });
 
   it('names the step that failed in each run and exits 1', () => {
