@@ -29,6 +29,8 @@ export interface PullMark {
   readonly logOwed?: true;
   /** The head commit whose failing checks were told, and the ids of the failed jobs told for it (T8209). */
   readonly told?: { readonly head: string; readonly jobs: readonly number[] };
+  /** An outside person's pull request no active task held at the last read, so it is told once (`markUnheld`, T6399). */
+  readonly unheld?: true;
 }
 
 /**
@@ -130,6 +132,22 @@ export function pullEvents(before: PullWatch | undefined, open: readonly HostPul
 /** `watch` of `repo` with the marks of the pull requests in `owed` (their refs) owing a log read. */
 export function owingLogs(repo: string, watch: PullWatch, owed: ReadonlySet<string>): PullWatch {
   return { ...watch, open: watch.open.map((mark) => (owed.has(issueRef(repo, mark.number)) ? { ...mark, logOwed: true } : mark)) };
+}
+
+/**
+ * `watch` of `repo`, as `pullEvents` gives it, with the mark of each pull request of `open` by an outside person
+ * (`isOutsidePerson`: no bot, no deleted account) whose ref is not in `held`, the refs of the active tasks, marked
+ * unheld. `pullTasks` gives a task only to one that just opened, so without this nobody hears of one opened before
+ * the first read, or of one whose task ended while it stayed open.
+ */
+export function markUnheld(repo: string, watch: PullWatch, open: readonly HostPull[], held: ReadonlySet<string>, ours: OurLogins): PullWatch {
+  const unheld = new Set(open.filter((pull) => isOutsidePerson(pull, ours) && !held.has(issueRef(repo, pull.number))).map((pull) => pull.number));
+  return { ...watch, open: watch.open.map((mark) => (unheld.has(mark.number) ? { ...mark, unheld: true } : mark)) };
+}
+
+/** The numbers of the pull requests `watch` marks unheld, lowest first. */
+export function unheldPulls(watch: PullWatch): number[] {
+  return watch.open.flatMap((mark) => (mark.unheld === true ? [mark.number] : [])).sort((a, b) => a - b);
 }
 
 /**

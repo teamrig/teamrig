@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { HostPull } from '../issues/pull.ts';
 import { SecretScanner } from '../core/secrets.ts';
 import { outsideText } from '../outside-text/outside-text.ts';
-import { eventsByRecipient, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, untoldNews, type PullEvent, type PullTaskRules, type PullWatch } from './pull-news.ts';
+import { eventsByRecipient, markUnheld, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, unheldPulls, untoldNews, type PullEvent, type PullTaskRules, type PullWatch } from './pull-news.ts';
 
 const T0 = '2030-01-01T00:00:00Z';
 const T1 = '2030-01-02T00:00:00Z';
@@ -378,6 +378,32 @@ describe('pullNewsText', () => {
     const events = Array.from({ length: 10 }, (_, index): PullEvent => ({ kind: 'merged', pull: pull(index + 1) }));
     const text = pullNewsText(events, OURS).text;
     assert.ok(text.endsWith('gh:acme/web#8 "Change 8": merged; and 2 more'), text);
+  });
+});
+
+describe('markUnheld and unheldPulls (T6399)', () => {
+  const stranger = { authorAssociation: 'NONE', author: 'stranger', fork: true } as const;
+
+  it("marks an outside person's open pull request no active task holds, and not ours, a bot's, a deleted account's or a held one", () => {
+    const open = [
+      pull(9, stranger),
+      pull(3, stranger),
+      pull(4, stranger),
+      pull(5),
+      pull(6, { authorAssociation: 'MEMBER', author: 'teammate' }),
+      pull(7, { authorAssociation: 'NONE', author: 'renovate', authorKind: 'Bot' }),
+      pull(8, { authorAssociation: 'NONE', author: '' }),
+    ];
+    const marked = markUnheld('acme/web', pullEvents(undefined, open, []).after, open, new Set(['gh:acme/web#4', 'gh:acme/api#3']), OURS);
+    assert.deepEqual(unheldPulls(marked), [3, 9]);
+  });
+
+  it('loses the mark at the next read once a task holds the pull request, and tells no event for it', () => {
+    const open = [pull(3, stranger)];
+    const marked = markUnheld('acme/web', watched(3), open, new Set(), OURS);
+    const next = pullEvents(marked, open, []);
+    assert.deepEqual(next.events, []);
+    assert.deepEqual(unheldPulls(markUnheld('acme/web', next.after, open, new Set(['gh:acme/web#3']), OURS)), []);
   });
 });
 

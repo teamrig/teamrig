@@ -7,7 +7,7 @@ import type { DuplicateFind } from './duplicates.ts';
 import type { IssueChangeRoute, IssueMark } from './issue-marks.ts';
 import { issueRef } from './map.ts';
 import type { MentionRoute, MentionWatch, SeenMention } from './mention-route.ts';
-import type { PullEvent, PullMark, PullWatch } from './pull-news.ts';
+import { unheldPulls, type PullEvent, type PullMark, type PullWatch } from './pull-news.ts';
 import { pagedAfter, type SecurityIssue } from './security-alert.ts';
 import type { StepOutcome } from './sync.ts';
 
@@ -15,20 +15,21 @@ import type { StepOutcome } from './sync.ts';
  * The automatic GitHub sync's decisions, kept pure (`issue watch` decides when one runs, sync/watch.ts): what the
  * owners hear about the tasks it added (`addedLines`), what the lead hears about the repositories it
  * could not read (`failureNews`, only when that set changes, so a lasting failure is told once) and about the
- * outsiders' issues it left out (`leftOutNews`, only for a number not left out before). Pull request news is
- * decided in pull-news.ts.
+ * outsiders' issues it left out (`leftOutNews`, only for a number not left out before), and what the watcher hears
+ * about the outsiders' open pull requests no active task holds (`unheldNews`, each once while it stays so). Pull
+ * request news is decided in pull-news.ts.
  */
 
 /**
  * The format of the sync state file this code writes: 2 added `leftOut`, 3 `pulls`, 4 `paged`, 5 `mentions` and
- * `mentionWakes`, 6 `issues`, 7 a pull request mark's `logOwed`, 8 its `told`. It reads format 1 as having left nothing out,
+ * `mentionWakes`, 6 `issues`, 7 a pull request mark's `logOwed`, 8 its `told`, 9 its `unheld`. It reads format 1 as having left nothing out,
  * formats 1 and 2 as having watched no pull request, so the next read of each is a first read, formats 1 to 3 as
  * having paged no security issue, so each one open pages once, formats 1 to 4 as having watched no mention, so each
  * repository's scan starts at its next read, formats 1 to 5 as having marked no issue, so each watched one is first seen
- * at its next read, format 6 as owing no log read, and formats up to 7 as naming no failed job told; a file in
- * another format reads as no sync yet.
+ * at its next read, format 6 as owing no log read, formats up to 7 as naming no failed job told, and formats up
+ * to 8 as marking no pull request unheld, so each one is told once; a file in another format reads as no sync yet.
  */
-export const SYNC_STATE_FORMAT = 8;
+export const SYNC_STATE_FORMAT = 9;
 /** The older formats this code still reads. */
 const NO_LEFT_OUT_FORMAT = 1;
 const NO_PULLS_FORMAT = 2;
@@ -37,11 +38,12 @@ const NO_MENTIONS_FORMAT = 4;
 const NO_ISSUE_MARKS_FORMAT = 5;
 const NO_LOG_OWED_FORMAT = 6;
 const NO_TOLD_FORMAT = 7;
-const READ_FORMATS: readonly number[] = [NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, NO_LOG_OWED_FORMAT, NO_TOLD_FORMAT, SYNC_STATE_FORMAT];
+const NO_UNHELD_FORMAT = 8;
+const READ_FORMATS: readonly number[] = [NO_LEFT_OUT_FORMAT, NO_PULLS_FORMAT, NO_PAGED_FORMAT, NO_MENTIONS_FORMAT, NO_ISSUE_MARKS_FORMAT, NO_LOG_OWED_FORMAT, NO_TOLD_FORMAT, NO_UNHELD_FORMAT, SYNC_STATE_FORMAT];
 
 /** The new tasks one inbox line names; the rest are counted. */
 const NAMED_TASKS = 5;
-/** The new left-out issues the lead's line names; the rest are counted. */
+/** The new left-out issues the lead's line names, and the unheld pull requests the watcher's does; the rest are counted. */
 const NAMED_LEFT_OUT = 10;
 /** How much of an issue title an inbox line repeats. */
 const TITLE_CHARS = 60;
@@ -127,7 +129,7 @@ export function parseSyncState(text: string): SyncState | undefined {
   const repos = failing.filter((repo): repo is string => typeof repo === 'string');
   const leftOut = format === NO_LEFT_OUT_FORMAT ? new Map<string, readonly number[]>() : parseNumbers(record['leftOut']);
   const pulls = format === NO_LEFT_OUT_FORMAT || format === NO_PULLS_FORMAT ? new Map<string, PullWatch>() : parsePulls(record['pulls']);
-  const marksIssues = format === SYNC_STATE_FORMAT || format === NO_TOLD_FORMAT || format === NO_LOG_OWED_FORMAT;
+  const marksIssues = format === SYNC_STATE_FORMAT || format === NO_UNHELD_FORMAT || format === NO_TOLD_FORMAT || format === NO_LOG_OWED_FORMAT;
   const scans = marksIssues || format === NO_ISSUE_MARKS_FORMAT;
   const paged = scans || format === NO_MENTIONS_FORMAT ? parseNumbers(record['paged']) : new Map<string, readonly number[]>();
   const mentions = scans ? parseMentions(record['mentions']) : new Map<string, MentionWatch>();
@@ -176,8 +178,8 @@ function parseMark(value: unknown): PullMark | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
-  const { number, mergeable, checks, review, logOwed } = value;
-  if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1 || !(logOwed === undefined || logOwed === true)) {
+  const { number, mergeable, checks, review, logOwed, unheld } = value;
+  if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1 || !(logOwed === undefined || logOwed === true) || !(unheld === undefined || unheld === true)) {
     return undefined;
   }
   const told = value['told'] === undefined ? undefined : parseTold(value['told']);
@@ -185,7 +187,7 @@ function parseMark(value: unknown): PullMark | undefined {
     return undefined;
   }
   return isOneOf(PULL_MERGEABLE, mergeable) && isOneOf(PULL_CHECKS, checks) && isOneOf(PULL_REVIEWS, review)
-    ? { number, mergeable, checks, review, ...(logOwed === undefined ? {} : { logOwed }), ...(told === undefined ? {} : { told }) }
+    ? { number, mergeable, checks, review, ...(logOwed === undefined ? {} : { logOwed }), ...(told === undefined ? {} : { told }), ...(unheld === undefined ? {} : { unheld }) }
     : undefined;
 }
 
@@ -433,5 +435,32 @@ export function leftOutNews(
   return (
     `GitHub sync left out ${fresh.length} new open issue(s) by people outside the repository: ${fresh.slice(0, NAMED_LEFT_OUT).join(', ')}` +
     `${more > 0 ? `, and ${more} more` : ''}; add the ${JSON.stringify(acceptLabel)} label to one on GitHub to make it a task at the next sync`
+  );
+}
+
+/** How a pull request no active task holds gets one, `ref` being one of them, so the link's command can be run as it stands. */
+export function unheldFix(ref: string): string {
+  return `take one in with teamrig issue intake <owner/name#n> --priority <p>, or link the task that answers it with teamrig update <id> --ref ${ref}`;
+}
+
+/**
+ * The watcher's line when an open pull request by an outside person is held by no active task and was not so at the
+ * last sync (`before`): the new ones by ref, at most NAMED_LEFT_OUT, then how many more, and the ways to hold one.
+ * Never a title, which is the outsider's text. Undefined when none is new.
+ */
+export function unheldNews(before: ReadonlyMap<string, PullWatch>, now: ReadonlyMap<string, PullWatch>): string | undefined {
+  const fresh = [...now].flatMap(([repo, watch]) => {
+    const last = before.get(repo);
+    const told = last === undefined ? [] : unheldPulls(last);
+    return unheldPulls(watch).filter((number) => !told.includes(number)).map((number) => issueRef(repo, number));
+  });
+  const [first] = fresh;
+  if (first === undefined) {
+    return undefined;
+  }
+  const more = fresh.length - NAMED_LEFT_OUT;
+  return (
+    `Issue sync found ${fresh.length} open pull request(s) by people outside the repository that no active task holds: ${fresh.slice(0, NAMED_LEFT_OUT).join(', ')}` +
+    `${more > 0 ? `, and ${more} more` : ''}; ${unheldFix(first)}`
   );
 }

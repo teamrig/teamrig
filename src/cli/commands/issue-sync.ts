@@ -23,7 +23,7 @@ import {
   type SeenMention,
 } from '../../sync/mention-route.ts';
 import { securityIssues, type SecurityIssue } from '../../sync/security-alert.ts';
-import { eventsByRecipient, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, type PullEvent, type PullWatch } from '../../sync/pull-news.ts';
+import { eventsByRecipient, markUnheld, owingLogs, pullEvents, pullListeners, pullNewsText, pullRecipient, pullTasks, unheldPulls, type PullEvent, type PullWatch } from '../../sync/pull-news.ts';
 import { ourLogins } from '../../sync/trust.ts';
 import { applySteps, closedSince, type StepOutcome } from '../../sync/sync.ts';
 import { GITHUB_REPOS_HOST, type HostRepoName, type PullRequests, type ReviewPosts } from '../../issues/host.ts';
@@ -57,7 +57,7 @@ import { reserveHour, settleHour } from './issue-push-hour.ts';
 import { issuePush, pushEndLine, pushRepos } from './issue-push.ts';
 import { CONNECTOR_OFF } from '../connector-off.ts';
 import { githubOffBy, readSyncState, reportAutoSync } from './issue-sync-auto.ts';
-import { leftOutLines, previewLines, pullTaskLines, refusedReason, resultLines, shown, stepLine, syncExit, type RepoEnd } from './issue-sync-lines.ts';
+import { leftOutLines, previewLines, pullTaskLines, refusedReason, resultLines, shown, stepLine, syncExit, unheldLines, type RepoEnd } from './issue-sync-lines.ts';
 import { fileReporterStore, fileScopeStore, NO_TRACKER_SYNC, syncTrackers } from './tracker-sync.ts';
 import { githubWatcher } from '../../sync/watcher.ts';
 import { GITHUB_CONNECTOR_ID, githubState, openGithubState } from '../github-state.ts';
@@ -280,7 +280,6 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
       ends.push('failed');
       continue;
     }
-    pulls.set(repo, watch.after);
     openPulls.set(repo, watch.open);
     pullNews.push(...watch.events);
     readPullList.push(...watch.pulls);
@@ -293,8 +292,11 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
       clocked.add(repo);
     }
     const pullSteps = pullTasks(watch.events, { ours, ownerOf, watcher, held: new Set(tasks.flatMap((task) => (task.ref === null ? [] : [task.ref]))), rules, targetHours: config.replies.targetHours.pull });
+    // The refs the pull request tasks hold after this run: in a preview those it would add, else those the register took.
+    let newlyHeld = pullSteps.map((step) => step.ref);
     if (pullSteps.length > 0 && write) {
       const outcomes = await writeSteps(pullSteps);
+      newlyHeld = addedTasks(outcomes).map((task) => task.ref);
       pullTaskLines(repo, outcomes).forEach(say);
       written += outcomes.filter((outcome) => outcome.result.ok).length;
       added.push(...addedTasks(outcomes));
@@ -306,6 +308,10 @@ export async function issueSync(args: ParsedArgs, runtime: CliRuntime): Promise<
     } else if (pullSteps.length > 0) {
       [`PULL TASKS ${repo}: ${pullSteps.length} to add`, ...shown(pullSteps.map((step) => stepLine(step, 'new')))].forEach(say);
     }
+    const activeRefs = tasks.flatMap((task) => (task.ref !== null && ACTIVE_STATUSES.includes(task.status) ? [task.ref] : []));
+    const marked = markUnheld(repo, watch.after, watch.open, new Set([...activeRefs, ...newlyHeld]), ours);
+    pulls.set(repo, marked);
+    unheldLines(repo, unheldPulls(marked)).forEach(say);
     if (auto) {
       const items = mentionItems(repo, { issues: read.issues, pulls: watch.pulls }, { ofRef: (ref) => holders.get(ref)?.owner, ofTask: (id) => tasks.find((held) => held.id === id)?.owner }, ours);
       const audienceOf = config.github.activity ? (number: number): ActivityAudience => ({ owner: items(number).taskOwner, followers: followers.get(issueRef(repo, number)) ?? [] }) : undefined;

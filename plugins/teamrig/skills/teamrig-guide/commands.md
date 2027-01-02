@@ -1839,6 +1839,10 @@ the `gh` login in its place.
   holding `issue close`, else the lead) with its ref, due 24 hours after it opened. Its title carries the change's
   own title for an inside author, else only its number and author; its description names it, its author and the
   answer time. The dry run prints it under `PULL TASKS <repo>`, and a ref a task holds gets no second one.
+- An open change by an outside person (not a bot) that no active task holds, as one opened before the first read or one
+  whose task ended, gets no task by itself: each run names it by number in an `UNHELD <repo>` line, and `--auto` tells
+  the watcher once, never waking it, until a task holds it again. Take it in with `teamrig issue intake`, or link the
+  task that answers it with `teamrig update <id> --ref <its ref>`.
 - Only the issues of the repository's people, or ones they accepted, become tasks. An author
   GitHub ties to the repository as its owner, an organization member or a collaborator counts at once. Any other
   author's issue (one with a merged pull request too) waits until someone other than the author adds the
